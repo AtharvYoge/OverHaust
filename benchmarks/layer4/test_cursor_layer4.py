@@ -5,7 +5,11 @@ from __future__ import annotations
 import gc
 import hashlib
 import json
+import os
 import sqlite3
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -29,6 +33,7 @@ from benchmarks.layer4.cursor_condition import (
 )
 from benchmarks.layer4.cursor_keychain import (
     KEYCHAIN_SERVICES,
+    KeychainGuard,
     compare_keychain,
     keychain_argv,
     read_keychain_items,
@@ -41,6 +46,7 @@ from benchmarks.layer4.cursor_parse import (
 from benchmarks.layer4.cursor_runner import (
     CURSOR_CLAIM_POLICY,
     CursorRunConfig,
+    default_cursor_command_runner,
     format_cursor_dry_run,
     run_cursor,
     run_cursor_preflight,
@@ -52,6 +58,109 @@ from benchmarks.layer4.schema import Layer4SessionResult
 from benchmarks.repro import capture_repository_snapshot
 from benchmarks.tasks_loader import load_task_set
 from packages.integrations.interception import CONTEXT_MARKER
+
+_DEFAULT_SECURITY_CALLS: list[list[str]] = []
+
+
+def _unchanged_security(argv):
+    """Metadata-only fake. Same dates on every read. Never a real `security`."""
+    command = [str(part) for part in argv]
+    if "-w" in command or "-g" in command:
+        raise AssertionError("security fake was asked to read a secret")
+    return ProcessResult(
+        0,
+        '"cdat"<timedate>=0x1  "20260101000000Z\\000"\n'
+        '"mdat"<timedate>=0x1  "20260101000000Z\\000"\n',
+        "",
+        1,
+        False,
+    )
+
+
+def _preflight(**kwargs):
+    """Preflight with an explicit platform and fake keychain runner."""
+    kwargs.setdefault("platform", "linux")
+    kwargs.setdefault("security_runner", _unchanged_security)
+    return run_cursor_preflight(**kwargs)
+
+
+def _argv_is_security(argv) -> bool:
+    if isinstance(argv, (str, bytes)):
+        text = os.fsdecode(argv) if isinstance(argv, bytes) else argv
+        first = text.split()[0] if text.split() else ""
+    elif argv:
+        first = argv[0]
+        if isinstance(first, bytes):
+            first = os.fsdecode(first)
+        first = str(first)
+    else:
+        return False
+    return os.path.basename(first) == "security"
+
+
+@pytest.fixture(autouse=True)
+def _forbid_real_security_runner(monkeypatch):
+    """No Cursor test may execute the real `security` binary.
+
+    Test-only instrumentation. Production still calls `security` on macOS
+    through `default_security_runner`.
+    """
+    def boom(argv):
+        _DEFAULT_SECURITY_CALLS.append([str(part) for part in argv])
+        raise AssertionError("Cursor tests invoked the default security runner")
+
+    def _reject_security(argv, label):
+        if not _argv_is_security(argv):
+            return
+        if isinstance(argv, bytes):
+            recorded = [os.fsdecode(argv)]
+        elif isinstance(argv, str):
+            recorded = [argv]
+        else:
+            recorded = [
+                os.fsdecode(part) if isinstance(part, bytes) else str(part)
+                for part in argv
+            ]
+        _DEFAULT_SECURITY_CALLS.append(recorded)
+        raise AssertionError(f"Cursor tests invoked the real security binary via {label}")
+
+    real_run = subprocess.run
+    real_popen = subprocess.Popen
+    real_check_output = subprocess.check_output
+
+    def wrapped_run(argv, *args, **kwargs):
+        _reject_security(argv, "subprocess.run")
+        return real_run(argv, *args, **kwargs)
+
+    def wrapped_popen(argv, *args, **kwargs):
+        _reject_security(argv, "subprocess.Popen")
+        return real_popen(argv, *args, **kwargs)
+
+    def wrapped_check_output(argv, *args, **kwargs):
+        _reject_security(argv, "subprocess.check_output")
+        return real_check_output(argv, *args, **kwargs)
+
+    monkeypatch.setattr(
+        "benchmarks.layer4.cursor_keychain.default_security_runner",
+        boom,
+    )
+    monkeypatch.setattr(subprocess, "run", wrapped_run)
+    monkeypatch.setattr(subprocess, "Popen", wrapped_popen)
+    monkeypatch.setattr(subprocess, "check_output", wrapped_check_output)
+    original_init = KeychainGuard.__init__
+
+    def guarded_init(self, runner=None, platform=None):
+        if runner is None or platform is None:
+            raise AssertionError(
+                "Cursor tests must pass platform and security_runner explicitly"
+            )
+        original_init(self, runner, platform)
+
+    monkeypatch.setattr(KeychainGuard, "__init__", guarded_init)
+    before = len(_DEFAULT_SECURITY_CALLS)
+    yield
+    assert len(_DEFAULT_SECURITY_CALLS) == before
+
 
 @pytest.fixture(autouse=True)
 def _finalize_native_resources_before_the_next_test():
@@ -291,6 +400,8 @@ def _config(tmp_path: Path, fake: FakeCursor, **overrides) -> CursorRunConfig:
         state_home=state,
         stamp="cursor-test",
         preset="pilot",
+        platform="linux",
+        security_runner=_unchanged_security,
     )
     values.update(overrides)
     return CursorRunConfig(**values)
@@ -744,7 +855,7 @@ def test_preflight_checks_isolation_without_a_model_session(tmp_path: Path):
     fake = FakeCursor()
     state = tmp_path / "userhome"
     state.mkdir()
-    report = run_cursor_preflight(
+    report = _preflight(
         binary="cursor-agent",
         env={"CURSOR_API_KEY": "test-cursor-key"},
         isolation="isolated-home",
@@ -779,7 +890,7 @@ def test_preflight_checks_isolation_without_a_model_session(tmp_path: Path):
             return ProcessResult(0, "", "", 1, False)
         return ProcessResult(0, "", "", 1, False)
 
-    blocked = run_cursor_preflight(
+    blocked = _preflight(
         binary="cursor-agent",
         env={"CURSOR_API_KEY": "test-cursor-key"},
         isolation="isolated-home",
@@ -897,7 +1008,7 @@ def test_preflight_probes_only_the_selected_isolation(tmp_path: Path):
     kept.mkdir(parents=True)
     (kept / "keep.txt").write_text("leave-me\n", encoding="utf-8")
     home_fake = FakeCursor()
-    home = run_cursor_preflight(
+    home = _preflight(
         binary="cursor-agent",
         env={"CURSOR_API_KEY": "test-cursor-key"},
         isolation="isolated-home",
@@ -913,7 +1024,7 @@ def test_preflight_probes_only_the_selected_isolation(tmp_path: Path):
     assert (kept / "keep.txt").read_text(encoding="utf-8") == "leave-me\n"
 
     toggle_fake = FakeCursor(projects_state=state)
-    toggled = run_cursor_preflight(
+    toggled = _preflight(
         binary="cursor-agent",
         env={"CURSOR_API_KEY": "test-cursor-key"},
         isolation="mcp-toggle",
@@ -1103,7 +1214,7 @@ def test_preflight_restores_cursor_state_and_new_slugs(tmp_path: Path):
             return ProcessResult(0, "layer4-home-sentinel\n", "", 1, False)
         return ProcessResult(0, "", "", 1, False)
 
-    report = run_cursor_preflight(
+    report = _preflight(
         binary="cursor-agent",
         env={"CURSOR_API_KEY": "test-cursor-key"},
         isolation="isolated-home",
@@ -1131,7 +1242,7 @@ def test_preflight_restores_cursor_state_and_new_slugs(tmp_path: Path):
         raise RuntimeError("models exploded")
 
     with pytest.raises(RuntimeError, match="models exploded"):
-        run_cursor_preflight(
+        _preflight(
             binary="cursor-agent",
             env={"CURSOR_API_KEY": "test-cursor-key"},
             isolation="isolated-home",
@@ -1167,7 +1278,7 @@ def test_isolated_home_preflight_treats_a_real_projects_slug_as_not_honoring_hom
             return ProcessResult(0, "layer4-home-sentinel\n", "", 1, False)
         return ProcessResult(0, "", "", 1, False)
 
-    report = run_cursor_preflight(
+    report = _preflight(
         binary="cursor-agent",
         env={"CURSOR_API_KEY": "test-cursor-key"},
         isolation="isolated-home",
@@ -1266,6 +1377,92 @@ def test_keychain_metadata_compare_sees_add_remove_and_modify():
         reject_secret_flags(["security", "find-generic-password", "-w"])
 
 
+def _process_gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    listed = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    text = (listed.stdout or "").strip()
+    return (not text) or text.startswith("Z")
+
+
+def test_timeout_kills_the_child_process_group(tmp_path: Path):
+    script = tmp_path / "sleeper.py"
+    script.write_text(
+        "import os, subprocess, sys, time\n"
+        "grand = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "with open(sys.argv[1], 'w', encoding='utf-8') as handle:\n"
+        "    handle.write(f'{os.getpid()} {grand.pid}\\n')\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    pidfile = tmp_path / "pids"
+    result = default_cursor_command_runner(
+        [sys.executable, str(script), str(pidfile)],
+        {"HOME": str(tmp_path), "PATH": os.environ.get("PATH", "")},
+        str(tmp_path),
+        2,
+    )
+    assert result.timed_out is True
+    assert result.returncode is None
+    parent_text, grand_text = pidfile.read_text(encoding="utf-8").split()
+    deadline = time.time() + 3
+    while time.time() < deadline:
+        if _process_gone(int(parent_text)) and _process_gone(int(grand_text)):
+            break
+        time.sleep(0.05)
+    assert _process_gone(int(parent_text))
+    assert _process_gone(int(grand_text))
+
+
+def test_default_security_runner_is_not_called(tmp_path: Path):
+    assert _DEFAULT_SECURITY_CALLS == []
+    state = tmp_path / "userhome"
+    state.mkdir()
+    fake = FakeCursor()
+    linux = _preflight(
+        binary="cursor-agent",
+        env={"CURSOR_API_KEY": "test-cursor-key"},
+        isolation="isolated-home",
+        model="gpt-5.5-medium",
+        state_home=state,
+        runner=fake,
+        platform="linux",
+        security_runner=_unchanged_security,
+    )
+    assert linux["keychain"]["kind"] == "unavailable"
+    darwin = _preflight(
+        binary="cursor-agent",
+        env={"CURSOR_API_KEY": "test-cursor-key"},
+        isolation="isolated-home",
+        model="gpt-5.5-medium",
+        state_home=state,
+        runner=FakeCursor(),
+        platform="darwin",
+        security_runner=FakeSecurity(),
+    )
+    assert darwin["keychain"]["kind"] == "exact"
+    assert darwin["keychain"]["unchanged"] is True
+    run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        conditions=["baseline"],
+        stamp="hermetic-security",
+        results_dir=tmp_path / "hermetic",
+        platform="linux",
+        security_runner=_unchanged_security,
+    ))
+    assert _DEFAULT_SECURITY_CALLS == []
+
+
 def test_cursor_agent_env_strips_outer_agent_ids():
     env = cursor_agent_env({
         "CURSOR_API_KEY": "test-cursor-key",
@@ -1313,7 +1510,7 @@ def test_isolated_home_preflight_uses_temp_home_and_configurable_timeout(tmp_pat
         "CURSOR_REQUEST_ID": "req",
         "HOME": str(Path.home()),
     }
-    report = run_cursor_preflight(
+    report = _preflight(
         binary="cursor-agent",
         env=base_env,
         isolation="isolated-home",
@@ -1321,6 +1518,8 @@ def test_isolated_home_preflight_uses_temp_home_and_configurable_timeout(tmp_pat
         state_home=state,
         runner=runner,
         probe_timeout_s=90,
+        platform="linux",
+        security_runner=_unchanged_security,
     )
     homes = {env["HOME"] for _argv, env, _cwd, _timeout in seen}
     assert len(homes) == 1
@@ -1343,6 +1542,33 @@ def test_isolated_home_preflight_uses_temp_home_and_configurable_timeout(tmp_pat
     assert report["keychain"]["unchanged"] is None
     assert report["isolated_home"]["keychain_unchanged"] is None
     assert report["keychain"]["checked"] is False
+    assert report["keychain"]["secret_read"] is False
+
+    seen.clear()
+    security = FakeSecurity()
+    darwin = _preflight(
+        binary="cursor-agent",
+        env=base_env,
+        isolation="isolated-home",
+        model="gpt-5.5-medium",
+        state_home=state,
+        runner=runner,
+        probe_timeout_s=90,
+        platform="darwin",
+        security_runner=security,
+    )
+    assert darwin["keychain"]["kind"] == "exact"
+    assert darwin["keychain"]["unchanged"] is True
+    assert darwin["keychain"]["secret_read"] is False
+    assert darwin["isolated_home"]["keychain_unchanged"] is True
+    assert darwin["isolated_home"]["usable"] is True
+    assert darwin["selected_usable"] is True
+    assert darwin["elapsed_ms"]["mcp_list"] == 32900
+    assert security.argvs
+    assert all("-w" not in argv and "-g" not in argv for argv in security.argvs)
+    assert all(argv[0] == "security" and argv[1] == "find-generic-password" for argv in security.argvs)
+    _assert_no_secret(darwin)
+    assert _DEFAULT_SECURITY_CALLS == []
 
     timeouts = []
 
@@ -1350,13 +1576,15 @@ def test_isolated_home_preflight_uses_temp_home_and_configurable_timeout(tmp_pat
         timeouts.append(timeout)
         return runner(command, env, cwd, timeout)
 
-    default = run_cursor_preflight(
+    default = _preflight(
         binary="cursor-agent",
         env={"CURSOR_API_KEY": "test-cursor-key"},
         isolation="isolated-home",
         model="gpt-5.5-medium",
         state_home=state,
         runner=default_timeout,
+        platform="linux",
+        security_runner=_unchanged_security,
     )
     assert timeouts
     assert set(timeouts) == {120}
@@ -1371,7 +1599,7 @@ def test_keychain_change_during_preflight_marks_isolated_home_unusable(tmp_path:
     (cursor / "mcp.json").write_text(original, encoding="utf-8")
     security = FakeSecurity(mutate_on_call=1)
     fake = FakeCursor()
-    report = run_cursor_preflight(
+    report = _preflight(
         binary="cursor-agent",
         env={
             "CURSOR_API_KEY": "test-cursor-key",

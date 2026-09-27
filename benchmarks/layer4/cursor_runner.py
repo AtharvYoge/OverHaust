@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -169,13 +170,40 @@ def cursor_reps(preset: str) -> int:
     raise ValueError(f"unknown preset: {preset}")
 
 
+def _terminate_process_group(proc: subprocess.Popen) -> None:
+    """SIGTERM the child's process group, then SIGKILL if it is still alive.
+
+    `start_new_session=True` makes the child pid the process-group id, so
+    grandchildren that did not start their own session die with it.
+    """
+    if proc.pid is None or proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=0.5)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.wait()
+
+
 def default_cursor_command_runner(
     command: Sequence[str],
     env: Dict[str, str],
     cwd: str,
     timeout: int,
 ) -> ProcessResult:
-    """Run cursor-agent and always reap the child, including on timeout."""
+    """Run cursor-agent and always reap the child group, including on timeout."""
     import time
 
     started = time.perf_counter()
@@ -187,6 +215,7 @@ def default_cursor_command_runner(
         stderr=subprocess.PIPE,
         stdin=subprocess.DEVNULL,
         text=True,
+        start_new_session=True,
     )
     timed_out = False
     stdout = ""
@@ -195,15 +224,14 @@ def default_cursor_command_runner(
         stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
-        proc.kill()
+        _terminate_process_group(proc)
         stdout, stderr = proc.communicate()
+    except KeyboardInterrupt:
+        _terminate_process_group(proc)
+        raise
     finally:
         if proc.poll() is None:
-            proc.kill()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.wait()
+            _terminate_process_group(proc)
     elapsed = int((time.perf_counter() - started) * 1000)
     return ProcessResult(
         returncode=None if timed_out else proc.returncode,
