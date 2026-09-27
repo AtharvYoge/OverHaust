@@ -23,8 +23,16 @@ from benchmarks.layer4.cursor_condition import (
     CURSOR_DEFAULT_MODEL,
     PROMPT_CACHE_POLICY,
     CursorStateGuard,
+    cursor_agent_env,
     prepare_session_workspace,
     verify_hook_layout,
+)
+from benchmarks.layer4.cursor_keychain import (
+    KEYCHAIN_SERVICES,
+    compare_keychain,
+    keychain_argv,
+    read_keychain_items,
+    reject_secret_flags,
 )
 from benchmarks.layer4.cursor_parse import (
     OVERHAUST_MCP_TOOL_NAMES,
@@ -139,12 +147,14 @@ class FakeCursor:
         self.store_extra = store_extra
         self.calls: list[list[str]] = []
         self.cwds: list[str] = []
+        self.envs: list[dict] = []
         self.launches: list[dict] = []
 
     def __call__(self, command, env, cwd, timeout):
         argv = [str(part) for part in command]
         self.calls.append(argv)
         self.cwds.append(str(cwd))
+        self.envs.append(dict(env))
         if "--version" in argv:
             return ProcessResult(0, "2026.09.26-dd393fe\n", "", 1, False)
         if "status" in argv:
@@ -810,9 +820,12 @@ def test_cli_dry_run_and_preflight_flags(tmp_path: Path, monkeypatch, capsys):
     assert report["agent"] == "cursor"
     assert "cacheReadTokens is not included in inputTokens" in report["token_accounting_note"]
 
+    seen_timeouts = []
+
     def fake_preflight(**kwargs):
         assert kwargs["isolation"] == "isolated-home"
         assert kwargs["model"] == "gpt-5.5-medium"
+        seen_timeouts.append(kwargs["probe_timeout_s"])
         return {
             "selected_usable": False,
             "model_session_launched": False,
@@ -829,9 +842,26 @@ def test_cli_dry_run_and_preflight_flags(tmp_path: Path, monkeypatch, capsys):
     assert code == 2
     printed = json.loads(capsys.readouterr().out)
     assert printed["model_session_launched"] is False
+    assert seen_timeouts == [120]
+
+    code = main([
+        "--agent", "cursor",
+        "--preflight",
+        "--probe-timeout", "45",
+        "--isolation", "isolated-home",
+    ])
+    assert code == 2
+    assert seen_timeouts[-1] == 45
+    capsys.readouterr()
 
     code = main(["--preflight", "--dry-run", "--results-dir", str(tmp_path / "nope")])
     assert code == 2
+    code = main(["--probe-timeout", "30", "--dry-run", "--results-dir", str(tmp_path / "codex-probe")])
+    assert code == 2
+    assert "--probe-timeout is only valid with --agent cursor" in capsys.readouterr().err
+    code = main(["--agent", "cursor", "--preflight", "--probe-timeout", "0"])
+    assert code == 2
+    assert "--probe-timeout must be >= 1" in capsys.readouterr().err
 
     def stopped_run(_config):
         return {
@@ -1153,6 +1183,282 @@ def test_isolated_home_preflight_treats_a_real_projects_slug_as_not_honoring_hom
     assert sorted(path.name for path in projects.iterdir()) == ["user-project"]
     assert (kept / "keep.txt").read_text(encoding="utf-8") == "leave-me\n"
     assert not (projects / "ignored-home").exists()
+
+
+_KEYCHAIN_SECRET = "keychain-secret-must-not-leak"
+
+
+def _security_stdout(mdat: str, *, present: bool = True) -> str:
+    if not present:
+        return ""
+    return (
+        '"acct"<blob>="cursor-user"\n'
+        '"svce"<blob>="cursor-access-token"\n'
+        f'"cdat"<timedate>=0x1  "20260101000000Z\\000"\n'
+        f'"mdat"<timedate>=0x1  "{mdat}\\000"\n'
+        f"password: {_KEYCHAIN_SECRET}\n"
+    )
+
+
+class FakeSecurity:
+    """Metadata-only stand-in for `security`. Never accepts -w or -g."""
+
+    def __init__(self, *, mutate_on_call: int | None = None, absent_then_present: bool = False):
+        self.counts: dict[str, int] = {}
+        self.argvs: list[list[str]] = []
+        self.mutate_on_call = mutate_on_call
+        self.absent_then_present = absent_then_present
+
+    def __call__(self, argv):
+        command = [str(part) for part in argv]
+        self.argvs.append(command)
+        assert "-w" not in command and "-g" not in command
+        service = command[command.index("-s") + 1]
+        n = self.counts.get(service, 0)
+        self.counts[service] = n + 1
+        if self.absent_then_present and n == 0:
+            return ProcessResult(44, "", "The specified item could not be found in the keychain.", 1, False)
+        mdat = "20260202010101Z" if self.mutate_on_call is not None and n == self.mutate_on_call else "20260101000000Z"
+        return ProcessResult(0, _security_stdout(mdat), "", 1, False)
+
+
+def _assert_no_secret(payload) -> None:
+    assert _KEYCHAIN_SECRET not in json.dumps(payload)
+    assert "-w" not in json.dumps(payload)
+    assert "find-generic-password -g" not in json.dumps(payload)
+
+
+def test_keychain_metadata_compare_sees_add_remove_and_modify():
+    absent = {"present": False, "created": None, "modified": None, "read_error": False}
+    present = {"present": True, "created": "20260101000000Z", "modified": "20260101000000Z", "read_error": False}
+    moved = {"present": True, "created": "20260101000000Z", "modified": "20260202010101Z", "read_error": False}
+    before = {"kind": "exact", "items": {service: dict(absent) for service in KEYCHAIN_SERVICES}}
+    added = {"kind": "exact", "items": {service: dict(absent) for service in KEYCHAIN_SERVICES}}
+    added["items"]["cursor-api-key"] = dict(present)
+    diff = compare_keychain(before, added)
+    assert diff["unchanged"] is False
+    assert diff["changed_items"] == ["cursor-api-key"]
+    assert diff["secret_read"] is False
+
+    removed = compare_keychain(added, before)
+    assert removed["unchanged"] is False
+    assert removed["changed_items"] == ["cursor-api-key"]
+
+    both = {"kind": "exact", "items": {service: dict(present) for service in KEYCHAIN_SERVICES}}
+    later = {"kind": "exact", "items": {service: dict(present) for service in KEYCHAIN_SERVICES}}
+    later["items"]["cursor-access-token"] = dict(moved)
+    modified = compare_keychain(both, later)
+    assert modified["changed_items"] == ["cursor-access-token"]
+
+    same = compare_keychain(both, both)
+    assert same["unchanged"] is True
+
+    unavailable = read_keychain_items(lambda _argv: ProcessResult(0, "", "", 1, False), platform="linux")
+    assert unavailable["kind"] == "unavailable"
+    assert unavailable["checked"] is False
+    assert unavailable["unchanged"] is None
+    assert compare_keychain(unavailable, unavailable)["unchanged"] is None
+
+    argv = keychain_argv("cursor-access-token")
+    assert argv[:2] == ["security", "find-generic-password"]
+    assert "-w" not in argv and "-g" not in argv
+    with pytest.raises(ValueError):
+        reject_secret_flags(["security", "find-generic-password", "-w"])
+
+
+def test_cursor_agent_env_strips_outer_agent_ids():
+    env = cursor_agent_env({
+        "CURSOR_API_KEY": "test-cursor-key",
+        "CURSOR_AGENT": "outer",
+        "CURSOR_CONVERSATION_ID": "conv",
+        "CURSOR_REQUEST_ID": "req",
+        "HOME": "/real/home",
+    }, home=Path("/tmp/probe-home"))
+    assert env["HOME"] == "/tmp/probe-home"
+    assert env["CURSOR_API_KEY"] == "test-cursor-key"
+    assert "CURSOR_AGENT" not in env
+    assert "CURSOR_CONVERSATION_ID" not in env
+    assert "CURSOR_REQUEST_ID" not in env
+
+
+def test_isolated_home_preflight_uses_temp_home_and_configurable_timeout(tmp_path: Path):
+    state = tmp_path / "userhome"
+    state.mkdir()
+    seen = []
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        seen.append((argv, dict(env), str(cwd), timeout))
+        assert "CURSOR_AGENT" not in env
+        assert "CURSOR_CONVERSATION_ID" not in env
+        assert "CURSOR_REQUEST_ID" not in env
+        if "--version" in argv:
+            return ProcessResult(0, "2026.09.26-dd393fe\n", "", 12, False)
+        if "models" in argv:
+            return ProcessResult(0, "gpt-5.5-medium\n", "", 40, False)
+        if "mcp" in argv and "list" in argv:
+            return ProcessResult(
+                0,
+                "layer4-home-sentinel: not loaded (needs approval)\n",
+                "",
+                32900,
+                False,
+            )
+        return ProcessResult(0, "", "", 1, False)
+
+    base_env = {
+        "CURSOR_API_KEY": "test-cursor-key",
+        "CURSOR_AGENT": "outer",
+        "CURSOR_CONVERSATION_ID": "conv",
+        "CURSOR_REQUEST_ID": "req",
+        "HOME": str(Path.home()),
+    }
+    report = run_cursor_preflight(
+        binary="cursor-agent",
+        env=base_env,
+        isolation="isolated-home",
+        model="gpt-5.5-medium",
+        state_home=state,
+        runner=runner,
+        probe_timeout_s=90,
+    )
+    homes = {env["HOME"] for _argv, env, _cwd, _timeout in seen}
+    assert len(homes) == 1
+    probe_home = Path(next(iter(homes)))
+    assert probe_home.resolve() not in {state.resolve(), Path.home().resolve()}
+    assert all(Path(cwd).resolve() == probe_home.resolve() for _argv, _env, cwd, _timeout in seen)
+    assert all(timeout == 90 for *_rest, timeout in seen)
+    assert any(argv[1:3] == ["mcp", "list"] for argv, *_rest in seen)
+    assert not any(argv[1:3] == ["mcp", "disable"] for argv, *_rest in seen)
+    assert report["probe_timeout_s"] == 90
+    assert report["command_timeout_s"] == 90
+    assert report["elapsed_ms"]["version"] == 12
+    assert report["elapsed_ms"]["models"] == 40
+    assert report["elapsed_ms"]["mcp_list"] == 32900
+    assert report["isolated_home"]["elapsed_ms"] == 32900
+    assert report["isolated_home"]["probe_timeout_s"] == 90
+    assert report["isolated_home"]["usable"] is True
+    assert report["preflight_home"] == "temp"
+    assert report["keychain"]["kind"] == "unavailable"
+    assert report["keychain"]["unchanged"] is None
+    assert report["isolated_home"]["keychain_unchanged"] is None
+    assert report["keychain"]["checked"] is False
+
+    timeouts = []
+
+    def default_timeout(command, env, cwd, timeout):
+        timeouts.append(timeout)
+        return runner(command, env, cwd, timeout)
+
+    default = run_cursor_preflight(
+        binary="cursor-agent",
+        env={"CURSOR_API_KEY": "test-cursor-key"},
+        isolation="isolated-home",
+        model="gpt-5.5-medium",
+        state_home=state,
+        runner=default_timeout,
+    )
+    assert timeouts
+    assert set(timeouts) == {120}
+    assert default["probe_timeout_s"] == 120
+
+
+def test_keychain_change_during_preflight_marks_isolated_home_unusable(tmp_path: Path):
+    state = tmp_path / "userhome"
+    cursor = state / ".cursor"
+    cursor.mkdir(parents=True)
+    original = '{"mcpServers": {"gmail": {}}}\n'
+    (cursor / "mcp.json").write_text(original, encoding="utf-8")
+    security = FakeSecurity(mutate_on_call=1)
+    fake = FakeCursor()
+    report = run_cursor_preflight(
+        binary="cursor-agent",
+        env={
+            "CURSOR_API_KEY": "test-cursor-key",
+            "CURSOR_AGENT": "outer",
+            "CURSOR_CONVERSATION_ID": "conv",
+            "CURSOR_REQUEST_ID": "req",
+        },
+        isolation="isolated-home",
+        model="gpt-5.5-medium",
+        state_home=state,
+        runner=fake,
+        security_runner=security,
+        platform="darwin",
+    )
+    assert report["selected_usable"] is False
+    assert report["isolated_home"]["usable"] is False
+    assert report["isolated_home"]["keychain_unchanged"] is False
+    assert report["keychain"]["kind"] == "exact"
+    assert report["keychain"]["unchanged"] is False
+    assert report["keychain"]["changed_items"]
+    assert report["keychain"]["secret_read"] is False
+    assert (cursor / "mcp.json").read_text(encoding="utf-8") == original
+    assert report["mcp_json_byte_identical"] is True
+    assert security.argvs
+    assert all("-w" not in argv and "-g" not in argv for argv in security.argvs)
+    assert all(argv[1] == "find-generic-password" for argv in security.argvs)
+    assert not any("-p" in call for call in fake.calls)
+    forbidden = {state.resolve(), Path.home().resolve()}
+    assert fake.envs
+    for env in fake.envs:
+        assert Path(env["HOME"]).resolve() not in forbidden
+        assert "CURSOR_AGENT" not in env
+        assert "CURSOR_CONVERSATION_ID" not in env
+        assert "CURSOR_REQUEST_ID" not in env
+    _assert_no_secret(report)
+
+
+def test_keychain_change_during_a_session_stops_either_condition(tmp_path: Path):
+    for condition in ("baseline", "overhaust"):
+        state = tmp_path / "userhome"
+        security = FakeSecurity(mutate_on_call=3)
+        fake = FakeCursor(mutate_home=state)
+        seen = []
+
+        def runner(command, env, cwd, timeout, _fake=fake, _seen=seen):
+            _seen.append(dict(env))
+            return _fake(command, env, cwd, timeout)
+
+        report = run_cursor(_config(
+            tmp_path,
+            fake,
+            state_home=state,
+            conditions=[condition],
+            stamp=f"keychain-{condition}",
+            results_dir=tmp_path / f"keychain-{condition}",
+            command_runner=runner,
+            platform="darwin",
+            security_runner=security,
+            env={
+                "CURSOR_API_KEY": "test-cursor-key",
+                "CURSOR_AGENT": "outer",
+                "CURSOR_CONVERSATION_ID": "conv",
+                "CURSOR_REQUEST_ID": "req",
+            },
+        ))
+        assert report["recorded_session_count"] == 1
+        assert report["dropped_session_count"] == 4
+        assert len(fake.launches) == 1
+        assert report["stopped_early"] is True
+        assert "login keychain" in report["stop_reason"]
+        session = report["sessions"][0]
+        assert session["condition"] == condition
+        assert session["valid"] is False
+        assert "keychain_modified" in session["invalid_reasons"]
+        assert Path(report["_output_paths"]["json"]).is_file()
+        restored = json.loads((state / ".cursor" / "cli-config.json").read_text(encoding="utf-8"))
+        assert restored["model"] == "user-default"
+        assert report["state_restore"]["files_restored"] is True
+        assert report["preflight"]["keychain"]["unchanged"] is True
+        assert all("-w" not in argv and "-g" not in argv for argv in security.argvs)
+        assert seen
+        for env in seen:
+            assert "CURSOR_AGENT" not in env
+            assert "CURSOR_CONVERSATION_ID" not in env
+            assert "CURSOR_REQUEST_ID" not in env
+            assert env["CURSOR_API_KEY"] == "test-cursor-key"
+        _assert_no_secret(report)
 
 
 def test_preset_help_states_cursor_pilot_is_ten_sessions():

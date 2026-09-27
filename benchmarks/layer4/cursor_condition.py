@@ -47,6 +47,12 @@ PROMPT_CACHE_POLICY = (
     "session usage."
 )
 HOOK_SCRIPT_NAME = "overhaust_cursor_session_start_hook.py"
+# Inherited from an outer Cursor agent. They must not reach a measured child.
+CURSOR_AGENT_ENV_STRIP = (
+    "CURSOR_AGENT",
+    "CURSOR_CONVERSATION_ID",
+    "CURSOR_REQUEST_ID",
+)
 
 CLI_CONFIG_MODEL_KEYS = (
     "model",
@@ -152,6 +158,26 @@ def write_prompt_file(
         pass
 
 
+def cursor_agent_env(
+    base: Dict[str, str],
+    *,
+    home: Optional[Path] = None,
+) -> Dict[str, str]:
+    """
+    Environment for a cursor-agent child.
+
+    Drops `CURSOR_AGENT`, `CURSOR_CONVERSATION_ID`, and `CURSOR_REQUEST_ID`.
+    Those are inherited from an outer agent and are not part of the session.
+    `CURSOR_API_KEY` is kept when the caller set it. `home` replaces HOME.
+    """
+    env = dict(base)
+    for key in CURSOR_AGENT_ENV_STRIP:
+        env.pop(key, None)
+    if home is not None:
+        env["HOME"] = str(home)
+    return env
+
+
 def build_cursor_env(
     base: Dict[str, str],
     *,
@@ -170,7 +196,7 @@ def build_cursor_env(
     are not copied into that directory. `CURSOR_API_KEY` is left in the
     environment when the caller already set it.
     """
-    env = dict(base)
+    env = cursor_agent_env(base, home=home)
     env["OVERHAUST_DB_PATH"] = db_path
     env["OVERHAUST_PROJECT_ID"] = project_id
     env["OVERHAUST_INTEGRATION_DEBUG"] = "1"
@@ -180,8 +206,6 @@ def build_cursor_env(
     if prompt_file is not None:
         env["OVERHAUST_CURSOR_PROMPT_FILE"] = str(prompt_file)
         env["OVERHAUST_CURSOR_SESSION_ID"] = harness_session_id
-    if home is not None:
-        env["HOME"] = str(home)
     return env
 
 
@@ -582,7 +606,7 @@ class WorkspaceMcpDisable:
         self.workspace = workspace
         self.binary = binary
         self.runner = runner
-        self.env = env
+        self.env = cursor_agent_env(env)
         self.slugs = ProjectSlugGuard(state_home)
 
     @property

@@ -264,10 +264,15 @@ The only intended difference between conditions is that hook. Neither
 condition may have OverHaust MCP tools. Two strategies:
 
 1. `isolated-home` — per-session temp HOME, no copied credentials, auth from
-   `CURSOR_API_KEY`. Preflight runs `cursor-agent mcp list` in a temp HOME
-   that contains only a sentinel server. The strategy is usable only when
-   that list shows the sentinel and does not show `overhaust`. That preflight
-   does not call `mcp disable`.
+   `CURSOR_API_KEY`. Every preflight command (`--version`, `status`,
+   `models`, and `mcp list`) runs with HOME set to one temp directory, so
+   the probe does not write the real `~/.cursor`. `mcp list` runs after that
+   directory contains only a sentinel server. The strategy is usable only
+   when that list completes, shows the sentinel, does not show `overhaust`,
+   `~/.cursor` is byte-identical after restore, and macOS keychain metadata
+   is unchanged. That preflight does not call `mcp disable`. Each of those
+   commands uses `--probe-timeout` (default 120 seconds). Elapsed time is
+   recorded on the preflight output.
 2. `mcp-toggle` — for each session, both conditions the same way,
    `cursor-agent mcp disable overhaust` with cwd set to that session's fresh
    temp workspace, then `mcp list` from the same cwd. CLI 2026.09.26 writes
@@ -300,6 +305,39 @@ deletes only the slug that command created. It does not pass `-p`.
 If an OverHaust MCP tool is available or called in either condition, that
 session is invalid and the run stops before the next session. The report is
 still written and the Cursor state files are restored.
+
+The same stop applies when macOS login-keychain metadata changes during a
+session. See the keychain limitation below.
+
+### Login keychain (limitation)
+
+`cursor-agent` writes the user's macOS login keychain. The items are account
+`cursor-user` and services `cursor-access-token`, `cursor-refresh-token`, and
+`cursor-api-key`. That keychain is per-user. It does not follow `HOME`. A
+temp HOME can hold `~/.cursor` and `Library/Caches`, and still update the
+real login keychain.
+
+With `CURSOR_API_KEY` set, `cursor-agent mcp list` under a temp HOME spawns
+`/usr/bin/security add-generic-password` and can block for tens of seconds
+before printing the server list. The isolated-home probe timeout is 120
+seconds so that wait can finish. The preflight records the elapsed time.
+
+The `~/.cursor` state guard does not see keychain writes. Around the whole
+preflight and around every session (baseline and OverHaust), the harness
+reads item metadata with `security find-generic-password -a cursor-user -s
+<service>`. It does not pass `-w` or `-g`, and it does not record secret
+values. It keeps presence, creation date, and modification date. An added,
+removed, or modified item is an isolation failure: preflight marks
+isolated-home unusable; in a real run the session is invalid and the run
+stops before the next session. The report is still written, Cursor state is
+restored, and the CLI exits 2.
+
+On non-macOS the keychain check is UNAVAILABLE. It is not recorded as passed.
+
+Every `cursor-agent` child environment drops `CURSOR_AGENT`,
+`CURSOR_CONVERSATION_ID`, and `CURSOR_REQUEST_ID` so an outer agent context
+is not part of the measured session. `CURSOR_API_KEY` is kept when the
+caller set it.
 
 `--model` rewrites `~/.cursor/cli-config.json` keys `model`, `selectedModel`,
 `modelParameters`, `hasChangedDefaultModel`, and `modelSelectionHistory`.

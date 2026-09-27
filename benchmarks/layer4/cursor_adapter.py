@@ -10,6 +10,7 @@ inspection here. This module does not launch a model session by itself.
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -22,6 +23,7 @@ from benchmarks.layer4.cursor_condition import (
     INTEGRATION_HOOK,
     ISOLATION_MCP,
     TARGET_CURSOR_AGENT_VERSION,
+    cursor_agent_env,
 )
 from benchmarks.layer4.cursor_parse import (
     CURSOR_TOKEN_ACCOUNTING,
@@ -153,6 +155,7 @@ def probe_cursor(binary: Optional[str], runner: Any = None) -> CursorProbe:
                 stderr=subprocess.STDOUT,
                 timeout=5,
                 stdin=subprocess.DEVNULL,
+                env=cursor_agent_env(dict(os.environ)),
             ).strip()
     except (OSError, subprocess.SubprocessError) as exc:
         return CursorProbe(
@@ -325,6 +328,9 @@ def session_from_capture(
         invalid.append("overhaust_mcp_tool_called")
     if capture.store.parseable and capture.store.overhaust_tools:
         invalid.append("overhaust_mcp_tool_available")
+    keychain = (capture.isolation_evidence or {}).get("keychain") or {}
+    if keychain.get("kind") == "exact" and keychain.get("unchanged") is not True:
+        invalid.append("keychain_modified")
     if capture.isolation == ISOLATION_MCP:
         evidence = capture.isolation_evidence or {}
         if evidence.get("applied") is not True:

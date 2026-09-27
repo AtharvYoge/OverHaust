@@ -93,6 +93,17 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--probe-timeout",
+        type=int,
+        default=None,
+        help=(
+            "Cursor only. Timeout in seconds for each isolated-home preflight "
+            "command (--version, status, models, mcp list). Default 120. "
+            "mcp list can block in the macOS security command when "
+            "CURSOR_API_KEY is set."
+        ),
+    )
+    parser.add_argument(
         "--preflight",
         action="store_true",
         help=(
@@ -117,6 +128,8 @@ def _reject_cursor_flags_on_codex(args: argparse.Namespace) -> str | None:
         return "--isolation is only valid with --agent cursor"
     if args.preflight:
         return "--preflight is only valid with --agent cursor"
+    if args.probe_timeout is not None:
+        return "--probe-timeout is only valid with --agent cursor"
     return None
 
 
@@ -132,6 +145,10 @@ def _main_cursor(args: argparse.Namespace) -> int:
 
     model = args.model or os.environ.get("LAYER4_CURSOR_MODEL") or CURSOR_DEFAULT_MODEL
     isolation = args.isolation or ISOLATION_HOME
+    probe_timeout_s = 120 if args.probe_timeout is None else args.probe_timeout
+    if probe_timeout_s < 1:
+        print("--probe-timeout must be >= 1", file=sys.stderr)
+        return 2
     if args.preflight:
         import shutil
 
@@ -144,6 +161,7 @@ def _main_cursor(args: argparse.Namespace) -> int:
                 model=model,
                 state_home=Path.home(),
                 runner=default_cursor_command_runner,
+                probe_timeout_s=probe_timeout_s,
             )
         except PreflightError as exc:
             print(str(exc), file=sys.stderr)
@@ -161,6 +179,7 @@ def _main_cursor(args: argparse.Namespace) -> int:
         isolation=isolation,
         preset=args.preset,
         conditions=args.conditions,
+        probe_timeout_s=probe_timeout_s,
     )
     try:
         report = run_cursor(config)

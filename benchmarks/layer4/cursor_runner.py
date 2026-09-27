@@ -44,6 +44,7 @@ from benchmarks.layer4.cursor_condition import (
     WorkspaceMcpDisable,
     build_cursor_command,
     build_cursor_env,
+    cursor_agent_env,
     cursor_hook_command,
     prepare_session_workspace,
     redact_cursor,
@@ -55,6 +56,10 @@ from benchmarks.layer4.cursor_parse import (
     CURSOR_TOKEN_ACCOUNTING,
     TELEMETRY_CATALOG,
     parse_stream_json,
+)
+from benchmarks.layer4.cursor_keychain import (
+    ISOLATED_HOME_PROBE_TIMEOUT_S,
+    KeychainGuard,
 )
 from benchmarks.layer4.cursor_store import inspect_session_store, release_sqlite_resources
 from benchmarks.layer4.matrix import (
@@ -151,6 +156,9 @@ class CursorRunConfig:
     preset: str = PILOT_NAME
     conditions: Optional[Sequence[str]] = None
     state_home: Optional[Path] = None
+    probe_timeout_s: int = ISOLATED_HOME_PROBE_TIMEOUT_S
+    security_runner: Optional[Callable[..., ProcessResult]] = None
+    platform: Optional[str] = None
 
 
 def cursor_reps(preset: str) -> int:
@@ -271,6 +279,18 @@ def _preflight_cwd(cwd: Path, state_home: Path) -> None:
         )
 
 
+MCP_STOP_REASON = (
+    "OverHaust MCP tool was available or called. That session is "
+    "invalid and the run stopped before the next session. Neither "
+    "condition may have the OverHaust MCP."
+)
+KEYCHAIN_STOP_REASON = (
+    "macOS login keychain metadata for cursor-user changed during the session. "
+    "That session is invalid and the run stopped before the next session. "
+    "The login keychain does not follow HOME."
+)
+
+
 def run_cursor_preflight(
     *,
     binary: str,
@@ -279,6 +299,9 @@ def run_cursor_preflight(
     model: str,
     state_home: Path,
     runner: Callable[..., ProcessResult],
+    probe_timeout_s: int = ISOLATED_HOME_PROBE_TIMEOUT_S,
+    security_runner: Optional[Callable[..., ProcessResult]] = None,
+    platform: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Check the CLI, auth, model list, and only the selected isolation strategy.
@@ -293,18 +316,29 @@ def run_cursor_preflight(
     `~/.cursor/projects` listing is snapshotted at the start, and slug
     directories created by version, status, models, or mcp commands are
     removed. Pre-existing slugs are not modified.
+
+    `isolated-home` runs every probe (`--version`, `status`, `models`,
+    `mcp list`) with HOME set to a temp directory. The macOS login keychain
+    is snapshotted before those commands and compared afterwards. A metadata
+    change marks isolated-home unusable. On non-macOS the keychain check is
+    UNAVAILABLE and is not recorded as passed.
     """
     if isolation not in ISOLATIONS:
         raise PreflightError(
             f"Unknown isolation {isolation!r}. Use {ISOLATION_HOME!r} or {ISOLATION_MCP!r}."
         )
+    if probe_timeout_s < 1:
+        raise PreflightError("--probe-timeout must be >= 1")
     guard = CursorStateGuard(state_home)
     slugs = ProjectSlugGuard(state_home)
+    keychain = KeychainGuard(security_runner, platform)
     guard.snapshot()
     slugs.snapshot()
+    keychain.snapshot()
     scratch = Path(tempfile.mkdtemp(prefix="layer4-cursor-preflight-"))
     restore: Dict[str, Any] = {}
     slug_cleanup: Dict[str, Any] = {}
+    keychain_result: Dict[str, Any] = {}
     try:
         _preflight_cwd(scratch, state_home)
         report = _preflight_report(
@@ -315,8 +349,21 @@ def run_cursor_preflight(
             state_home=state_home,
             runner=runner,
             scratch=scratch,
+            probe_timeout_s=probe_timeout_s,
         )
     finally:
+        try:
+            keychain_result = keychain.finish()
+        except Exception as exc:
+            on_mac = (platform or sys.platform) == "darwin"
+            keychain_result = {
+                "kind": "exact" if on_mac else "unavailable",
+                "checked": on_mac,
+                "unchanged": False if on_mac else None,
+                "secret_read": False,
+                "changed_items": [],
+                "detail": f"{type(exc).__name__}: {exc}",
+            }
         try:
             slug_cleanup = slugs.cleanup()
         except Exception as exc:
@@ -334,6 +381,8 @@ def run_cursor_preflight(
     report["state_restore"] = restore
     report["mcp_json_byte_identical"] = bool(restore.get("mcp_json_byte_identical"))
     report["preflight_projects_cleanup"] = slug_cleanup
+    report["keychain"] = keychain_result
+    report["probe_timeout_s"] = probe_timeout_s
     if not report["mcp_json_byte_identical"] or not restore.get("files_restored"):
         report["selected_usable"] = False
         report["detail"] = (
@@ -349,7 +398,33 @@ def run_cursor_preflight(
         report["isolated_home"] = home_probe
         if isolation == ISOLATION_HOME:
             report["selected_usable"] = False
+    _apply_keychain_preflight(report, isolation)
     return report
+
+
+def _apply_keychain_preflight(report: Dict[str, Any], isolation: str) -> None:
+    """A keychain metadata change makes isolated-home unusable. Unavailable is not a pass."""
+    keychain = report.get("keychain") or {}
+    if isolation != ISOLATION_HOME:
+        return
+    home = dict(report.get("isolated_home") or {})
+    kind = keychain.get("kind")
+    home["keychain_kind"] = kind
+    if kind != "exact":
+        home["keychain_unchanged"] = None
+        report["isolated_home"] = home
+        return
+    unchanged = keychain.get("unchanged") is True
+    home["keychain_unchanged"] = unchanged
+    if not unchanged:
+        home["usable"] = False
+        home["detail"] = (
+            str(home.get("detail") or "")
+            + " "
+            + str(keychain.get("detail") or "Login keychain metadata changed.")
+        ).strip()
+        report["selected_usable"] = False
+    report["isolated_home"] = home
 
 
 def _preflight_report(
@@ -361,6 +436,7 @@ def _preflight_report(
     state_home: Path,
     runner: Callable[..., ProcessResult],
     scratch: Path,
+    probe_timeout_s: int,
 ) -> Dict[str, Any]:
     report: Dict[str, Any] = {
         "cli_present": False,
@@ -375,124 +451,203 @@ def _preflight_report(
         "mcp_toggle": dict(_ISOLATION_NOT_CHECKED),
         "model_session_launched": False,
         "preflight_cwd": "throwaway",
+        "elapsed_ms": {},
     }
     if not binary:
         report["detail"] = "cursor-agent is not on PATH"
         report["selected_usable"] = False
         return report
 
-    version = runner([binary, "--version"], dict(env), str(scratch), 15)
-    version_text = (version.stdout or "").strip()
-    report["cli_present"] = version.returncode == 0 and bool(version_text)
-    if not report["cli_present"]:
-        report["detail"] = "cursor-agent --version failed"
-        report["selected_usable"] = False
-        return report
-    report["version"] = version_text.split()[-1]
-    report["version_source"] = "cursor_agent_cli_version"
+    probe_home: Optional[Path] = None
+    try:
+        if isolation == ISOLATION_HOME:
+            probe_home = Path(tempfile.mkdtemp(prefix="layer4-cursor-home-"))
+            _preflight_cwd(probe_home, state_home)
+            child = cursor_agent_env(env, home=probe_home)
+            cwd = probe_home
+            timeout = probe_timeout_s
+            report["preflight_home"] = "temp"
+            home_slugs = ProjectSlugGuard(state_home)
+            home_slugs.snapshot()
+        else:
+            child = cursor_agent_env(env)
+            cwd = scratch
+            timeout = 20
+            report["preflight_home"] = "inherited"
+            home_slugs = None
+        report["command_timeout_s"] = timeout
 
-    if report["auth"] != "api_key":
-        status = runner([binary, "status"], dict(env), str(scratch), 15)
-        blob = ((status.stdout or "") + (status.stderr or "")).lower()
-        if status.returncode == 0 and ("logged in" in blob or "logged-in" in blob):
-            report["auth"] = "login"
+        version = runner([binary, "--version"], child, str(cwd), timeout)
+        report["elapsed_ms"]["version"] = version.elapsed_ms
+        version_text = (version.stdout or "").strip()
+        report["cli_present"] = version.returncode == 0 and bool(version_text) and not version.timed_out
+        if not report["cli_present"]:
+            report["detail"] = "cursor-agent --version failed"
+            report["selected_usable"] = False
+            if home_slugs is not None:
+                _note_home_leak(report, home_slugs)
+            return report
+        report["version"] = version_text.split()[-1]
+        report["version_source"] = "cursor_agent_cli_version"
 
-    listed, listed_kind, listed_detail = _probe_model(runner, binary, env, scratch, model)
-    report["model_listed"] = listed
-    report["model_listed_kind"] = listed_kind
-    report["model_detail"] = listed_detail
-    if isolation == ISOLATION_HOME:
-        report["isolated_home"] = _probe_isolated_home(runner, binary, env, state_home)
-    else:
-        report["mcp_toggle"] = _probe_mcp_toggle(runner, binary, env, state_home)
+        if report["auth"] != "api_key":
+            status = runner([binary, "status"], child, str(cwd), timeout)
+            report["elapsed_ms"]["status"] = status.elapsed_ms
+            blob = ((status.stdout or "") + (status.stderr or "")).lower()
+            if status.returncode == 0 and ("logged in" in blob or "logged-in" in blob):
+                report["auth"] = "login"
 
-    if isolation == ISOLATION_HOME and report["auth"] != "api_key":
-        home_probe = dict(report["isolated_home"])
-        home_probe["usable"] = False
-        home_probe["detail"] = (
-            "isolated-home does not copy Cursor credentials. CURSOR_API_KEY is required. "
-            + str(home_probe.get("detail") or "")
+        listed, listed_kind, listed_detail, model_elapsed = _probe_model(
+            runner, binary, child, cwd, model, timeout,
         )
-        report["isolated_home"] = home_probe
+        report["model_listed"] = listed
+        report["model_listed_kind"] = listed_kind
+        report["model_detail"] = listed_detail
+        report["elapsed_ms"]["models"] = model_elapsed
+        if isolation == ISOLATION_HOME:
+            assert probe_home is not None and home_slugs is not None
+            report["isolated_home"] = _probe_isolated_home(
+                runner, binary, child, state_home, probe_home, timeout, home_slugs,
+            )
+            report["elapsed_ms"]["mcp_list"] = report["isolated_home"].get("elapsed_ms")
+        else:
+            report["mcp_toggle"] = _probe_mcp_toggle(runner, binary, child, state_home)
 
-    selected = report["isolated_home"] if isolation == ISOLATION_HOME else report["mcp_toggle"]
-    auth_ok = report["auth"] == "api_key" or (
-        isolation == ISOLATION_MCP and report["auth"] == "login"
-    )
-    report["selected_usable"] = bool(
-        selected.get("usable") and listed is True and auth_ok and report["cli_present"]
-    )
-    return report
+        if isolation == ISOLATION_HOME and report["auth"] != "api_key":
+            home_probe = dict(report["isolated_home"])
+            home_probe["usable"] = False
+            home_probe["detail"] = (
+                "isolated-home does not copy Cursor credentials. CURSOR_API_KEY is required. "
+                + str(home_probe.get("detail") or "")
+            )
+            report["isolated_home"] = home_probe
+
+        selected = report["isolated_home"] if isolation == ISOLATION_HOME else report["mcp_toggle"]
+        auth_ok = report["auth"] == "api_key" or (
+            isolation == ISOLATION_MCP and report["auth"] == "login"
+        )
+        report["selected_usable"] = bool(
+            selected.get("usable") and listed is True and auth_ok and report["cli_present"]
+        )
+        return report
+    finally:
+        if probe_home is not None:
+            shutil.rmtree(probe_home, ignore_errors=True)
 
 
-def _probe_model(runner, binary, env, cwd: Path, model) -> Tuple[Optional[bool], str, str]:
+def _note_home_leak(report: Dict[str, Any], home_slugs: ProjectSlugGuard) -> None:
+    home_slugs.refresh()
+    leaked = list(dict.fromkeys(
+        list(home_slugs.created_slugs) + list(home_slugs.preexisting_touched)
+    ))
+    if not leaked:
+        return
+    report["isolated_home"] = {
+        "checked": True,
+        "usable": False,
+        "detail": (
+            "cursor-agent wrote under the real ~/.cursor/projects while HOME "
+            "was a temp directory, so HOME is not honored. "
+            + ", ".join(leaked)
+        ),
+        "wrote_real_projects_slug": True,
+        "leaked_slugs": leaked,
+    }
+
+
+def _probe_model(
+    runner,
+    binary,
+    env,
+    cwd: Path,
+    model,
+    timeout: int,
+) -> Tuple[Optional[bool], str, str, Optional[int]]:
     attempts = (
         [binary, "models"],
         [binary, "models", "list"],
         [binary, "--list-models"],
     )
     errors: List[str] = []
+    elapsed: Optional[int] = None
     for command in attempts:
-        result = runner(command, dict(env), str(cwd), 20)
+        result = runner(command, dict(env), str(cwd), timeout)
+        elapsed = result.elapsed_ms
         text = (result.stdout or "") + "\n" + (result.stderr or "")
-        if result.returncode == 0 and (result.stdout or "").strip():
-            return (model in text), "exact", " ".join(command[1:])
+        if result.returncode == 0 and (result.stdout or "").strip() and not result.timed_out:
+            return (model in text), "exact", " ".join(command[1:]), elapsed
         errors.append(" ".join(command[1:]) + f" exit={result.returncode}")
-    return None, "unavailable", "no models command succeeded: " + "; ".join(errors)
+    return None, "unavailable", "no models command succeeded: " + "; ".join(errors), elapsed
 
 
-def _probe_isolated_home(runner, binary, env, state_home: Path) -> Dict[str, Any]:
-    probe_home = Path(tempfile.mkdtemp(prefix="layer4-cursor-home-"))
+def _probe_isolated_home(
+    runner,
+    binary,
+    env,
+    state_home: Path,
+    probe_home: Path,
+    timeout: int,
+    home_slugs: ProjectSlugGuard,
+) -> Dict[str, Any]:
+    """mcp list under the same temp HOME already used for version and models."""
     sentinel = "layer4-home-sentinel"
-    try:
-        _preflight_cwd(probe_home, state_home)
-        cursor_dir = probe_home / ".cursor"
-        cursor_dir.mkdir(parents=True)
-        (cursor_dir / "mcp.json").write_text(
-            json.dumps({"mcpServers": {sentinel: {"command": "true"}}}),
-            encoding="utf-8",
+    cursor_dir = probe_home / ".cursor"
+    cursor_dir.mkdir(parents=True, exist_ok=True)
+    (cursor_dir / "mcp.json").write_text(
+        json.dumps({"mcpServers": {sentinel: {"command": "true"}}}),
+        encoding="utf-8",
+    )
+    child = cursor_agent_env(env, home=probe_home)
+    listed = runner([binary, "mcp", "list"], child, str(probe_home), timeout)
+    home_slugs.refresh()
+    text = (listed.stdout or "") + (listed.stderr or "")
+    leaked = list(dict.fromkeys(
+        list(home_slugs.created_slugs) + list(home_slugs.preexisting_touched)
+    ))
+    list_ok = (
+        not listed.timed_out
+        and listed.returncode == 0
+        and sentinel in text
+        and "overhaust" not in text.lower()
+    )
+    honors = list_ok and not leaked
+    if listed.timed_out:
+        detail = (
+            f"cursor-agent mcp list exceeded {timeout}s under the temp HOME. "
+            "With CURSOR_API_KEY set, the CLI can block in "
+            "`security add-generic-password` before it prints the server list."
         )
-        child = dict(env)
-        child["HOME"] = str(probe_home)
-        home_slugs = ProjectSlugGuard(state_home)
-        home_slugs.snapshot()
-        listed = runner([binary, "mcp", "list"], child, str(probe_home), 20)
-        home_slugs.refresh()
-        text = (listed.stdout or "") + (listed.stderr or "")
-        leaked = list(dict.fromkeys(
-            list(home_slugs.created_slugs) + list(home_slugs.preexisting_touched)
-        ))
-        list_ok = sentinel in text and "overhaust" not in text.lower()
-        honors = list_ok and not leaked
-        if leaked:
-            detail = (
-                "cursor-agent wrote under the real ~/.cursor/projects while HOME "
-                "was a temp directory, so HOME is not honored. "
-                "New slug directories are removed. Pre-existing slugs are not modified. "
-                + ", ".join(leaked)
-            )
-        elif honors:
-            detail = (
-                "cursor-agent mcp list under a temp HOME showed the sentinel "
-                "server and did not show overhaust. "
-                + MCP_COMMANDS_NOTE
-                + " This probe called mcp list once and did not call mcp disable."
-            )
-        else:
-            detail = (
-                "cursor-agent did not show that it honors HOME. Global MCP "
-                f"servers would still load. exit={listed.returncode}."
-            )
-        return {
-            "checked": True,
-            "usable": honors,
-            "detail": detail,
-            "exit_code": listed.returncode,
-            "wrote_real_projects_slug": bool(leaked),
-            "leaked_slugs": leaked,
-        }
-    finally:
-        shutil.rmtree(probe_home, ignore_errors=True)
+    elif leaked:
+        detail = (
+            "cursor-agent wrote under the real ~/.cursor/projects while HOME "
+            "was a temp directory, so HOME is not honored. "
+            "New slug directories are removed. Pre-existing slugs are not modified. "
+            + ", ".join(leaked)
+        )
+    elif honors:
+        detail = (
+            "cursor-agent mcp list under a temp HOME showed the sentinel "
+            "server and did not show overhaust. version, status, and models "
+            "used that same temp HOME. "
+            + MCP_COMMANDS_NOTE
+            + " This probe called mcp list once and did not call mcp disable."
+        )
+    else:
+        detail = (
+            "cursor-agent did not show that it honors HOME. Global MCP "
+            f"servers would still load. exit={listed.returncode}."
+        )
+    return {
+        "checked": True,
+        "usable": honors,
+        "detail": detail,
+        "exit_code": listed.returncode,
+        "timed_out": bool(listed.timed_out),
+        "elapsed_ms": listed.elapsed_ms,
+        "probe_timeout_s": timeout,
+        "wrote_real_projects_slug": bool(leaked),
+        "leaked_slugs": leaked,
+    }
 
 
 def _probe_mcp_toggle(runner, binary, env, state_home: Path) -> Dict[str, Any]:
@@ -632,7 +787,9 @@ def _execute_session(
         ),
     }
 
+    keychain = KeychainGuard(config.security_runner, config.platform)
     try:
+        keychain.snapshot()
         if config.isolation == ISOLATION_MCP and dest.is_dir():
             toggle = WorkspaceMcpDisable(state_home, dest, binary, runner, child_env)
             try:
@@ -678,6 +835,17 @@ def _execute_session(
             except Exception as exc:
                 isolation_evidence["cleanup_verified"] = False
                 isolation_evidence["cleanup_error"] = f"{type(exc).__name__}: {exc}"
+        try:
+            isolation_evidence["keychain"] = keychain.finish()
+        except Exception as exc:
+            on_mac = (config.platform or sys.platform) == "darwin"
+            isolation_evidence["keychain"] = {
+                "kind": "exact" if on_mac else "unavailable",
+                "checked": on_mac,
+                "unchanged": False if on_mac else None,
+                "secret_read": False,
+                "detail": f"{type(exc).__name__}: {exc}",
+            }
 
     post_layout = prepared.layout
     if dest.is_dir():
@@ -1105,9 +1273,20 @@ def _methodology() -> str:
         "",
         "Two isolation strategies are implemented. `isolated-home` runs each "
         "session with HOME set to an empty directory and authenticates with "
-        "CURSOR_API_KEY. No credential files are copied. Its preflight checks "
-        "whether `cursor-agent mcp list` honors that HOME, and it does not "
-        "call `mcp disable`. `mcp-toggle` runs `cursor-agent mcp disable overhaust` "
+        "CURSOR_API_KEY. No credential files are copied. Every isolated-home "
+        "preflight command (`--version`, `status`, `models`, `mcp list`) uses "
+        "that same kind of temp HOME, so the probe does not write the real "
+        "~/.cursor. The default probe timeout is 120 seconds because "
+        "`mcp list` can block in `security add-generic-password`. The preflight "
+        "records each command's elapsed time. It checks whether `mcp list` "
+        "shows only the sentinel and does not show overhaust, and it does not "
+        "call `mcp disable`. The macOS login keychain is outside HOME. The "
+        "harness compares cursor-user item metadata before and after preflight "
+        "and each session, without reading secret values. A change makes "
+        "isolated-home unusable and stops a real run. On non-macOS that check "
+        "is UNAVAILABLE, not passed. Child environments drop CURSOR_AGENT, "
+        "CURSOR_CONVERSATION_ID, and CURSOR_REQUEST_ID. `mcp-toggle` runs "
+        "`cursor-agent mcp disable overhaust` "
         "with cwd set to each session's fresh temp workspace (both conditions "
         "the same way), then `mcp list` from that same cwd. The CLI writes "
         "`~/.cursor/projects/<slug>/mcp-disabled.json` for that cwd. The "
@@ -1140,9 +1319,16 @@ def _methodology() -> str:
     ])
 
 
-def _overhaust_mcp_stop(session: Layer4SessionResult) -> bool:
+def _stop_reason(session: Layer4SessionResult) -> Optional[str]:
     reasons = set(session.invalid_reasons or [])
-    return bool(reasons & {"overhaust_mcp_tool_called", "overhaust_mcp_tool_available"})
+    parts: List[str] = []
+    if reasons & {"overhaust_mcp_tool_called", "overhaust_mcp_tool_available"}:
+        parts.append(MCP_STOP_REASON)
+    if "keychain_modified" in reasons:
+        parts.append(KEYCHAIN_STOP_REASON)
+    if not parts:
+        return None
+    return " ".join(parts)
 
 
 def _mcp_cleanup_report(
@@ -1240,6 +1426,7 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
         state_restore: Optional[Dict[str, Any]] = None
         mcp_cleanup: Optional[Dict[str, Any]] = None
         stopped_at: Optional[str] = None
+        stop_reason: Optional[str] = None
         reserved = allocate_cursor_result_paths(results_dir, config.stamp)
         used_stamp = str(reserved["stamp"])
 
@@ -1256,6 +1443,9 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                 model=model,
                 state_home=state_home,
                 runner=runner,
+                probe_timeout_s=config.probe_timeout_s,
+                security_runner=config.security_runner,
+                platform=config.platform,
             )
             if not preflight.get("selected_usable"):
                 raise PreflightError(
@@ -1302,8 +1492,10 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                             isolation=config.isolation,
                         )
                     sessions.append(session)
-                    if _overhaust_mcp_stop(session):
+                    reason = _stop_reason(session)
+                    if reason:
                         stopped_at = session.session_id
+                        stop_reason = reason
                         break
                 _persist_raw(sessions, results_dir, used_stamp)
             finally:
@@ -1393,13 +1585,7 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
             "mcp_cleanup": mcp_cleanup,
             "stopped_early": stopped_at is not None,
             "stopped_at_session": stopped_at,
-            "stop_reason": (
-                "OverHaust MCP tool was available or called. That session is "
-                "invalid and the run stopped before the next session. Neither "
-                "condition may have the OverHaust MCP."
-                if stopped_at is not None
-                else None
-            ),
+            "stop_reason": stop_reason if stopped_at is not None else None,
             "output_dir": output_dir,
             "token_accounting_note": CURSOR_TOKEN_ACCOUNTING,
             "comparability": (
