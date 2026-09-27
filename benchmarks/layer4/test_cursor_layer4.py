@@ -6,6 +6,7 @@ import gc
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -60,12 +61,28 @@ from benchmarks.tasks_loader import load_task_set
 from packages.integrations.interception import CONTEXT_MARKER
 
 _DEFAULT_SECURITY_CALLS: list[list[str]] = []
+_SECRET_FLAG_TOKENS = frozenset({"-w", "-g", "--password"})
+# Token boundaries, not substrings. `layer4-cursor-webumqiq` contains `-w`
+# and must not count. A JSON string `"-w"` or a spaced `-g` still counts.
+_SECRET_FLAG_TEXT = re.compile(
+    r"""(?:^|[\s"'\[,])-(?:w|g)(?:[\s"'\],]|$)"""
+    r"""|(?:^|[\s"'\[,])--password(?:=|[\s"'\],]|$)"""
+)
+
+
+def _argv_reads_secret(argv) -> bool:
+    """True when an argv element is a secret-reading flag."""
+    for part in argv:
+        token = os.fsdecode(part) if isinstance(part, bytes) else str(part)
+        if token in _SECRET_FLAG_TOKENS or token.startswith("--password="):
+            return True
+    return False
 
 
 def _unchanged_security(argv):
     """Metadata-only fake. Same dates on every read. Never a real `security`."""
     command = [str(part) for part in argv]
-    if "-w" in command or "-g" in command:
+    if _argv_reads_secret(command):
         raise AssertionError("security fake was asked to read a secret")
     return ProcessResult(
         0,
@@ -1323,7 +1340,7 @@ class FakeSecurity:
     def __call__(self, argv):
         command = [str(part) for part in argv]
         self.argvs.append(command)
-        assert "-w" not in command and "-g" not in command
+        assert not _argv_reads_secret(command)
         service = command[command.index("-s") + 1]
         n = self.counts.get(service, 0)
         self.counts[service] = n + 1
@@ -1333,10 +1350,37 @@ class FakeSecurity:
         return ProcessResult(0, _security_stdout(mdat), "", 1, False)
 
 
-def _assert_no_secret(payload) -> None:
-    assert _KEYCHAIN_SECRET not in json.dumps(payload)
-    assert "-w" not in json.dumps(payload)
-    assert "find-generic-password -g" not in json.dumps(payload)
+def _string_argvs(value):
+    """Lists whose elements are all strings. Those are argv candidates."""
+    found = []
+    if isinstance(value, (list, tuple)):
+        if all(isinstance(part, (str, bytes)) for part in value):
+            found.append(value)
+        else:
+            for part in value:
+                found.extend(_string_argvs(part))
+    elif isinstance(value, dict):
+        for part in value.values():
+            found.extend(_string_argvs(part))
+    return found
+
+
+def _assert_no_secret(payload, argvs=()) -> None:
+    """Secret values stay absent. Flags are argv tokens, not substrings.
+
+    A temp directory such as ``/tmp/layer4-cursor-wabc123`` contains ``-w``
+    and must pass. An argv element equal to ``-w``, ``-g``, or
+    ``--password`` (or starting with ``--password=``) fails. Prose is checked
+    with the same token boundaries.
+    """
+    text = json.dumps(payload)
+    assert _KEYCHAIN_SECRET not in text
+    assert _SECRET_FLAG_TEXT.search(text) is None
+    for argv in list(argvs) + _string_argvs(payload):
+        for part in argv:
+            token = os.fsdecode(part) if isinstance(part, bytes) else str(part)
+            assert _KEYCHAIN_SECRET not in token
+        assert not _argv_reads_secret(argv)
 
 
 def test_keychain_metadata_compare_sees_add_remove_and_modify():
@@ -1372,7 +1416,7 @@ def test_keychain_metadata_compare_sees_add_remove_and_modify():
 
     argv = keychain_argv("cursor-access-token")
     assert argv[:2] == ["security", "find-generic-password"]
-    assert "-w" not in argv and "-g" not in argv
+    assert not _argv_reads_secret(argv)
     with pytest.raises(ValueError):
         reject_secret_flags(["security", "find-generic-password", "-w"])
 
@@ -1565,9 +1609,9 @@ def test_isolated_home_preflight_uses_temp_home_and_configurable_timeout(tmp_pat
     assert darwin["selected_usable"] is True
     assert darwin["elapsed_ms"]["mcp_list"] == 32900
     assert security.argvs
-    assert all("-w" not in argv and "-g" not in argv for argv in security.argvs)
+    assert all(not _argv_reads_secret(argv) for argv in security.argvs)
     assert all(argv[0] == "security" and argv[1] == "find-generic-password" for argv in security.argvs)
-    _assert_no_secret(darwin)
+    _assert_no_secret(darwin, security.argvs)
     assert _DEFAULT_SECURITY_CALLS == []
 
     timeouts = []
@@ -1624,7 +1668,7 @@ def test_keychain_change_during_preflight_marks_isolated_home_unusable(tmp_path:
     assert (cursor / "mcp.json").read_text(encoding="utf-8") == original
     assert report["mcp_json_byte_identical"] is True
     assert security.argvs
-    assert all("-w" not in argv and "-g" not in argv for argv in security.argvs)
+    assert all(not _argv_reads_secret(argv) for argv in security.argvs)
     assert all(argv[1] == "find-generic-password" for argv in security.argvs)
     assert not any("-p" in call for call in fake.calls)
     forbidden = {state.resolve(), Path.home().resolve()}
@@ -1634,7 +1678,7 @@ def test_keychain_change_during_preflight_marks_isolated_home_unusable(tmp_path:
         assert "CURSOR_AGENT" not in env
         assert "CURSOR_CONVERSATION_ID" not in env
         assert "CURSOR_REQUEST_ID" not in env
-    _assert_no_secret(report)
+    _assert_no_secret(report, security.argvs)
 
 
 def test_keychain_change_during_a_session_stops_either_condition(tmp_path: Path):
@@ -1679,14 +1723,36 @@ def test_keychain_change_during_a_session_stops_either_condition(tmp_path: Path)
         assert restored["model"] == "user-default"
         assert report["state_restore"]["files_restored"] is True
         assert report["preflight"]["keychain"]["unchanged"] is True
-        assert all("-w" not in argv and "-g" not in argv for argv in security.argvs)
+        assert all(not _argv_reads_secret(argv) for argv in security.argvs)
         assert seen
         for env in seen:
             assert "CURSOR_AGENT" not in env
             assert "CURSOR_CONVERSATION_ID" not in env
             assert "CURSOR_REQUEST_ID" not in env
             assert env["CURSOR_API_KEY"] == "test-cursor-key"
-        _assert_no_secret(report)
+        _assert_no_secret(report, security.argvs)
+
+
+def test_secret_check_ignores_temp_path_suffixes():
+    report = {
+        "scratch": "/tmp/layer4-cursor-wabc123",
+        "stamp": "layer4-cursor-webumqiq",
+        "note": "sentinel -gxyz is not a flag",
+    }
+    clean = ["security", "find-generic-password", "-a", "cursor-user", "-s", "cursor-access-token"]
+    _assert_no_secret(report, [clean])
+    with pytest.raises(AssertionError):
+        _assert_no_secret(report, [clean + ["-w"]])
+    with pytest.raises(AssertionError):
+        _assert_no_secret(report, [["security", "-g"]])
+    with pytest.raises(AssertionError):
+        _assert_no_secret(report, [["security", "--password"]])
+    with pytest.raises(AssertionError):
+        _assert_no_secret(report, [["security", "--password=hidden"]])
+    with pytest.raises(AssertionError):
+        _assert_no_secret({"detail": "find-generic-password -g", "scratch": report["scratch"]})
+    with pytest.raises(AssertionError):
+        _assert_no_secret({"leak": _KEYCHAIN_SECRET, "scratch": report["scratch"]})
 
 
 def test_preset_help_states_cursor_pilot_is_ten_sessions():
