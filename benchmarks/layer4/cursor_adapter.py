@@ -24,6 +24,7 @@ from benchmarks.layer4.cursor_condition import (
     ISOLATION_MCP,
     TARGET_CURSOR_AGENT_VERSION,
     cursor_agent_env,
+    plugin_invalid_reason,
 )
 from benchmarks.layer4.cursor_parse import (
     CURSOR_TOKEN_ACCOUNTING,
@@ -331,6 +332,9 @@ def session_from_capture(
     keychain = (capture.isolation_evidence or {}).get("keychain") or {}
     if keychain.get("kind") == "exact" and keychain.get("unchanged") is not True:
         invalid.append("keychain_modified")
+    plugin_names = ((capture.isolation_evidence or {}).get("mcp_plugin_scan") or {}).get("names") or []
+    if plugin_names:
+        invalid.append(plugin_invalid_reason(plugin_names))
     if capture.isolation == ISOLATION_MCP:
         evidence = capture.isolation_evidence or {}
         if evidence.get("applied") is not True:
@@ -436,6 +440,9 @@ def session_from_capture(
         "thinking_events": obs.thinking_events,
         "cost": {"value": None, "kind": "unavailable", "note": "stream-json does not report cost or plan usage."},
     }
+    plugin_scan = (capture.isolation_evidence or {}).get("mcp_plugin_scan")
+    if plugin_scan is not None:
+        supplemental["mcp_plugin_scan"] = plugin_scan
     if hook_last:
         supplemental["hook_debug"] = {
             key: hook_last.get(key)

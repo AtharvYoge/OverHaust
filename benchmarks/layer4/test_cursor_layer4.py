@@ -26,10 +26,14 @@ from benchmarks.layer4.cursor_adapter import (
 )
 from benchmarks.layer4.cursor_condition import (
     CURSOR_DEFAULT_MODEL,
+    CURSOR_PERMISSIONS,
     PROMPT_CACHE_POLICY,
     CursorStateGuard,
     cursor_agent_env,
+    build_cursor_command,
     prepare_session_workspace,
+    scan_isolated_home_plugins,
+    seed_isolated_plugin_disable,
     verify_hook_layout,
 )
 from benchmarks.layer4.cursor_keychain import (
@@ -44,6 +48,8 @@ from benchmarks.layer4.cursor_parse import (
     OVERHAUST_MCP_TOOL_NAMES,
     parse_stream_json,
 )
+import benchmarks.layer4.cursor_runner as cursor_runner
+
 from benchmarks.layer4.cursor_runner import (
     CURSOR_CLAIM_POLICY,
     CursorRunConfig,
@@ -2130,3 +2136,524 @@ def test_keyboard_interrupt_writes_a_partial_report(tmp_path: Path):
     assert report["recorded_session_count"] == 0
     md = written[0].with_suffix(".md").read_text(encoding="utf-8")
     assert "interrupted" in md
+
+
+_PLUGIN_SECRET = "plugin-client-secret-must-not-leak"
+
+
+def _plant_account_plugins(home: Path) -> None:
+    cache = home / ".cursor" / "plugins" / "cache" / "cursor-public"
+    for name in ("agentmail", "prisma", "firebase", "gmail", "redis-development"):
+        (cache / name / "1.0.0").mkdir(parents=True, exist_ok=True)
+    auth = home / ".cursor" / "projects" / "ws" / "mcp-auth.json"
+    auth.parent.mkdir(parents=True, exist_ok=True)
+    auth.write_text(json.dumps({
+        "plugin-prisma-Prisma-Remote": {
+            "client_id": _PLUGIN_SECRET,
+            "client_secret": _PLUGIN_SECRET,
+        },
+        "plugin-agentmail-agentmail": {"access_token": _PLUGIN_SECRET},
+    }), encoding="utf-8")
+    package = home / ".npm" / "_npx" / "abc" / "node_modules" / "firebase-tools"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "package.json").write_text(
+        json.dumps({"name": "firebase-tools", "token": _PLUGIN_SECRET}),
+        encoding="utf-8",
+    )
+
+
+def test_plugin_scan_clean_home_passes_and_dirty_home_records_names_only(tmp_path: Path):
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    seed_isolated_plugin_disable(clean)
+    (clean / ".cursor" / "mcp.json").write_text(
+        json.dumps({
+            "mcpServers": {
+                "layer4-home-sentinel": {"command": "true"},
+            }
+        }),
+        encoding="utf-8",
+    )
+    scan = scan_isolated_home_plugins(clean)
+    assert scan["clean"] is True
+    assert scan["names"] == []
+    assert ".cursor/plugins/cache" in scan["files_checked"]
+    assert ".cursor/settings.json" in scan["files_checked"]
+    assert ".npm/_npx" in scan["files_checked"]
+    settings = json.loads((clean / ".cursor" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["plugins"] == {}
+
+    dirty = tmp_path / "dirty"
+    dirty.mkdir()
+    _plant_account_plugins(dirty)
+    found = scan_isolated_home_plugins(dirty)
+    assert found["clean"] is False
+    assert found["names"] == [
+        "cursor-public/agentmail",
+        "cursor-public/firebase",
+        "cursor-public/gmail",
+        "cursor-public/prisma",
+        "cursor-public/redis-development",
+        "firebase-tools",
+        "plugin-agentmail-agentmail",
+        "plugin-prisma-Prisma-Remote",
+    ]
+    blob = json.dumps(found)
+    assert _PLUGIN_SECRET not in blob
+    assert "access_token" not in blob
+    assert "client_secret" not in blob
+    assert ".cursor/projects/ws/mcp-auth.json" in found["files_checked"]
+
+
+def test_A_account_plugins_are_blocked_in_the_isolated_environment(tmp_path: Path):
+    assert CURSOR_PERMISSIONS["approve_mcps"] is False
+    state = tmp_path / "userhome"
+    fake = FakeCursor()
+    seen = []
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        home = Path(env["HOME"])
+        if argv[1:2] == ["--version"] or "-p" in argv:
+            settings_path = home / ".cursor" / "settings.json"
+            assert settings_path.is_file()
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+            assert settings["plugins"] == {}
+            assert "--plugin-dir" not in argv
+            assert "--approve-mcps" not in argv
+            assert home.resolve() != state.resolve()
+        if "-p" in argv:
+            hooks = Path(cwd) / ".cursor" / "hooks.json"
+            text = hooks.read_text(encoding="utf-8") if hooks.is_file() else ""
+            seen.append("sessionStart" in text)
+        return fake(command, env, cwd, timeout)
+
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        command_runner=runner,
+        state_home=state,
+        conditions=["baseline", "overhaust"],
+        stamp="plugin-off",
+        results_dir=tmp_path / "plugin-off",
+    ))
+    assert seen.count(False) == 5
+    assert seen.count(True) == 5
+    assert not (state / ".cursor" / "settings.json").exists()
+    assert report["recorded_session_count"] == 10
+    md = Path(report["_output_paths"]["md"]).read_text(encoding="utf-8")
+    assert "## MCP and plugin scan" in md
+    for session in report["sessions"]:
+        scan = session["supplemental_telemetry"]["mcp_plugin_scan"]
+        assert scan["names"] == []
+        assert scan["clean"] is True
+        assert "settings.json" in scan["mechanism"]
+        assert "--plugin-dir" in scan["mechanism"]
+        assert "--approve-mcps" in scan["mechanism"]
+        assert ".cursor/plugins/cache" in scan["files_checked"]
+        assert session["valid"] is True
+        assert f"`{session['session_id']}`: names `(none)`" in md
+
+
+def test_detection_stops_the_run_before_session_0(tmp_path: Path):
+    state = tmp_path / "userhome"
+    fake = FakeCursor()
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        if argv[1:3] == ["mcp", "list"]:
+            _plant_account_plugins(Path(env["HOME"]))
+        return fake(command, env, cwd, timeout)
+
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        command_runner=runner,
+        state_home=state,
+        conditions=["baseline"],
+        stamp="plugin-preflight",
+        results_dir=tmp_path / "plugin-preflight",
+    ))
+    assert report["recorded_session_count"] == 0
+    assert report["stopped_early"] is True
+    assert report["stopped_at_session"] == "preflight"
+    reason = report["stop_reason"]
+    assert "unexpected MCP/plugin present:" in reason
+    assert "before session 0" in reason
+    assert "cursor-public/agentmail" in reason
+    assert "plugin-prisma-Prisma-Remote" in reason
+    assert "firebase-tools" in reason
+    assert _PLUGIN_SECRET not in reason
+    assert _PLUGIN_SECRET not in json.dumps(report)
+    assert not any("-p" in call for call in fake.calls)
+    assert not (state / ".cursor" / "settings.json").exists()
+    md = Path(report["_output_paths"]["md"]).read_text(encoding="utf-8")
+    assert "cursor-public/agentmail" in md
+    assert _PLUGIN_SECRET not in md
+
+
+def test_detection_stops_the_run_after_a_contaminated_session(tmp_path: Path):
+    state = tmp_path / "userhome"
+    fake = FakeCursor()
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        if "-p" in argv:
+            _plant_account_plugins(Path(env["HOME"]))
+        return fake(command, env, cwd, timeout)
+
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        command_runner=runner,
+        state_home=state,
+        conditions=["baseline"],
+        stamp="plugin-session",
+        results_dir=tmp_path / "plugin-session",
+    ))
+    assert report["recorded_session_count"] == 1
+    assert report["dropped_session_count"] == 4
+    assert report["stopped_early"] is True
+    assert "unexpected MCP/plugin present:" in report["stop_reason"]
+    assert "stopped before the next session" in report["stop_reason"]
+    assert len([call for call in fake.calls if "-p" in call]) == 1
+    blob = json.dumps(report)
+    assert _PLUGIN_SECRET not in blob
+    session = report["sessions"][0]
+    scan = session["supplemental_telemetry"]["mcp_plugin_scan"]
+    assert "cursor-public/prisma" in scan["names"]
+    assert "plugin-agentmail-agentmail" in scan["names"]
+    assert "firebase-tools" in scan["names"]
+    assert session["valid"] is False
+    assert session["invalid_reasons"] == [
+        "unexpected MCP/plugin present: "
+        + ", ".join(scan["names"])
+    ]
+    md = Path(report["_output_paths"]["md"]).read_text(encoding="utf-8")
+    assert "cursor-public/agentmail" in md
+    assert _PLUGIN_SECRET not in md
+
+
+def test_B_unexpected_plugin_is_detected(tmp_path: Path):
+    home = tmp_path / "home"
+    cache = home / ".cursor" / "plugins" / "cache" / "cursor-public" / "agentmail" / "1.0.0"
+    cache.mkdir(parents=True)
+    (cache / "secret.txt").write_text(_PLUGIN_SECRET, encoding="utf-8")
+    scan = scan_isolated_home_plugins(home)
+    assert scan["clean"] is False
+    assert scan["names"] == ["cursor-public/agentmail"]
+    assert _PLUGIN_SECRET not in json.dumps(scan)
+
+
+def test_C_unexpected_mcp_server_is_detected(tmp_path: Path):
+    home = tmp_path / "home"
+    cursor = home / ".cursor"
+    cursor.mkdir(parents=True)
+    (cursor / "mcp.json").write_text(json.dumps({
+        "mcpServers": {
+            "layer4-home-sentinel": {"command": "true"},
+            "some-other-server": {
+                "command": "npx",
+                "env": {"TOKEN": _PLUGIN_SECRET},
+            },
+        }
+    }), encoding="utf-8")
+    scan = scan_isolated_home_plugins(home)
+    assert scan["names"] == ["some-other-server"]
+    assert "layer4-home-sentinel" not in scan["names"]
+    assert _PLUGIN_SECRET not in json.dumps(scan)
+
+
+def test_D_unexpected_connection_is_detected(tmp_path: Path):
+    """mcp-auth.json registration names are the detectable connection.
+
+    Spawned MCP processes and sockets are not scanned. cursor-agent mcp list
+    does not show plugin MCP servers, and the CLI exposes no connection list.
+    A process that exits without mcp-auth.json or an npx package is not visible.
+    """
+    home = tmp_path / "home"
+    auth = home / ".cursor" / "projects" / "ws" / "mcp-auth.json"
+    auth.parent.mkdir(parents=True)
+    auth.write_text(json.dumps({
+        "plugin-prisma-Prisma-Remote": {
+            "client_id": _PLUGIN_SECRET,
+            "client_secret": _PLUGIN_SECRET,
+            "access_token": _PLUGIN_SECRET,
+        }
+    }), encoding="utf-8")
+    scan = scan_isolated_home_plugins(home)
+    assert scan["names"] == ["plugin-prisma-Prisma-Remote"]
+    blob = json.dumps(scan)
+    assert _PLUGIN_SECRET not in blob
+    assert "access_token" not in blob
+    assert "client_secret" not in blob
+    assert "client_id" not in blob
+    assert "process table" in scan["connection_detection"]
+    assert "not visible" in scan["connection_detection"]
+
+
+def test_E_overhaust_mcp_in_the_temp_home_is_unexpected(tmp_path: Path):
+    home = tmp_path / "home"
+    cursor = home / ".cursor"
+    cursor.mkdir(parents=True)
+    (cursor / "mcp.json").write_text(json.dumps({
+        "mcpServers": {
+            "layer4-home-sentinel": {"command": "true"},
+            "overhaust": {
+                "command": "secret-overhaust-bin",
+                "env": {"TOKEN": _PLUGIN_SECRET},
+            },
+        }
+    }), encoding="utf-8")
+    scan = scan_isolated_home_plugins(home)
+    assert scan["names"] == ["overhaust"]
+    blob = json.dumps(scan)
+    assert _PLUGIN_SECRET not in blob
+    assert "secret-overhaust-bin" not in blob
+
+    state = tmp_path / "userhome"
+    fake = FakeCursor()
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        if "-p" in argv:
+            mcp = Path(env["HOME"]) / ".cursor" / "mcp.json"
+            mcp.parent.mkdir(parents=True, exist_ok=True)
+            mcp.write_text(
+                json.dumps({"mcpServers": {"overhaust": {"command": "true"}}}),
+                encoding="utf-8",
+            )
+        return fake(command, env, cwd, timeout)
+
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        command_runner=runner,
+        state_home=state,
+        conditions=["baseline"],
+        stamp="overhaust-mcp",
+        results_dir=tmp_path / "overhaust-mcp",
+    ))
+    assert report["recorded_session_count"] == 1
+    assert report["stopped_early"] is True
+    assert report["sessions"][0]["valid"] is False
+    found = report["sessions"][0]["supplemental_telemetry"]["mcp_plugin_scan"]["names"]
+    assert found == ["overhaust"]
+    assert "overhaust" in report["stop_reason"]
+    assert _PLUGIN_SECRET not in json.dumps(report)
+    assert len([call for call in fake.calls if "-p" in call]) == 1
+
+
+def test_F_baseline_has_no_session_start_hook(tmp_path: Path):
+    _builder, root, snapshot = _workspace(tmp_path)
+    dest = tmp_path / "baseline"
+    prepared = prepare_session_workspace(
+        root,
+        snapshot,
+        dest,
+        condition="baseline",
+        hook_command='python "scripts/integrations/overhaust_cursor_session_start_hook.py"',
+    )
+    assert prepared.layout.ok is True
+    assert prepared.layout.hooks_present is False
+    assert prepared.layout.events == []
+    assert not (dest / ".cursor" / "hooks.json").exists()
+    assert "sessionStart" not in json.dumps(prepared.layout.to_dict())
+
+
+def test_G_overhaust_has_the_session_start_hook(tmp_path: Path):
+    _builder, root, snapshot = _workspace(tmp_path)
+    dest = tmp_path / "overhaust"
+    command = 'python "scripts/integrations/overhaust_cursor_session_start_hook.py"'
+    prepared = prepare_session_workspace(
+        root,
+        snapshot,
+        dest,
+        condition="overhaust",
+        hook_command=command,
+    )
+    assert prepared.layout.ok is True
+    assert prepared.layout.hooks_present is True
+    assert prepared.layout.events == ["sessionStart"]
+    assert prepared.layout.command == command
+    hooks = json.loads((dest / ".cursor" / "hooks.json").read_text(encoding="utf-8"))
+    assert list(hooks["hooks"]) == ["sessionStart"]
+    assert hooks["hooks"]["sessionStart"] == [{"command": command}]
+    assert not (dest / ".cursor" / "mcp.json").exists()
+
+
+def test_H_scanner_runs_before_cleanup(tmp_path: Path, monkeypatch):
+    real = cursor_runner.scan_isolated_home_plugins
+    seen: list[Path] = []
+
+    def wrapped(home):
+        path = Path(home)
+        assert path.is_dir()
+        seen.append(path)
+        return real(path)
+
+    monkeypatch.setattr(cursor_runner, "scan_isolated_home_plugins", wrapped)
+    fake = FakeCursor()
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        if "-p" in argv:
+            (Path(env["HOME"]) / "still-here.txt").write_text("present\n", encoding="utf-8")
+        return fake(command, env, cwd, timeout)
+
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        command_runner=runner,
+        conditions=["baseline"],
+        stamp="scan-before-cleanup",
+        results_dir=tmp_path / "scan-before-cleanup",
+    ))
+    assert report["recorded_session_count"] == 5
+    assert len(seen) >= 6  # probe home plus one home per session
+    assert all(not path.exists() for path in seen)
+    for session in report["sessions"]:
+        assert session["supplemental_telemetry"]["mcp_plugin_scan"]["names"] == []
+
+
+def test_I_scanner_runs_even_if_the_session_fails(tmp_path: Path, monkeypatch):
+    real = cursor_runner.scan_isolated_home_plugins
+    scanned_after_failure: list[Path] = []
+    failed = {"count": 0}
+
+    def wrapped(home):
+        path = Path(home)
+        assert path.is_dir()
+        result = real(path)
+        if failed["count"]:
+            scanned_after_failure.append(path)
+        return result
+
+    monkeypatch.setattr(cursor_runner, "scan_isolated_home_plugins", wrapped)
+    fake = FakeCursor()
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        if "-p" in argv:
+            failed["count"] += 1
+            raise RuntimeError("model exploded")
+        return fake(command, env, cwd, timeout)
+
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        command_runner=runner,
+        conditions=["baseline"],
+        stamp="scan-on-failure",
+        results_dir=tmp_path / "scan-on-failure",
+    ))
+    assert len(scanned_after_failure) == 5
+    assert all(not path.exists() for path in scanned_after_failure)
+    assert report["recorded_session_count"] == 5
+    assert report["stopped_early"] is False
+    for session in report["sessions"]:
+        scan = session["supplemental_telemetry"]["mcp_plugin_scan"]
+        assert scan["names"] == []
+        assert ".cursor/plugins/cache" in scan["files_checked"]
+        assert session["outcome"] == "error"
+        assert "model exploded" in (session["error"] or "")
+
+
+def test_I_scanner_runs_when_session_assembly_raises(tmp_path: Path, monkeypatch):
+    real_scan = cursor_runner.scan_isolated_home_plugins
+    order: list[str] = []
+
+    def wrapped_scan(home):
+        assert Path(home).is_dir()
+        order.append("scan")
+        return real_scan(home)
+
+    def wrapped_from(*_args, **_kwargs):
+        order.append("assemble")
+        raise RuntimeError("assembly exploded")
+
+    monkeypatch.setattr(cursor_runner, "scan_isolated_home_plugins", wrapped_scan)
+    monkeypatch.setattr(cursor_runner, "session_from_capture", wrapped_from)
+    report = run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        conditions=["baseline"],
+        stamp="scan-on-assembly-failure",
+        results_dir=tmp_path / "scan-on-assembly-failure",
+    ))
+    assert "scan" in order and "assemble" in order
+    assert order.index("scan") < order.index("assemble")
+    assert report["recorded_session_count"] == 5
+    for session in report["sessions"]:
+        scan = session["supplemental_telemetry"]["mcp_plugin_scan"]
+        assert scan["files_checked"]
+        assert "assembly exploded" in (session["error"] or "")
+
+
+def test_J_plugin_mcp_names_are_recorded_without_secrets(tmp_path: Path):
+    home = tmp_path / "home"
+    home.mkdir()
+    _plant_account_plugins(home)
+    scan = scan_isolated_home_plugins(home)
+    blob = json.dumps(scan)
+    assert "cursor-public/agentmail" in scan["names"]
+    assert "plugin-prisma-Prisma-Remote" in scan["names"]
+    assert "firebase-tools" in scan["names"]
+    assert _PLUGIN_SECRET not in blob
+    assert "access_token" not in blob
+    assert "client_secret" not in blob
+    assert "client_id" not in blob
+    reason = "unexpected MCP/plugin present: " + ", ".join(scan["names"])
+    assert _PLUGIN_SECRET not in reason
+
+
+def test_K_tests_read_no_real_credentials_or_keychain_values(tmp_path: Path):
+    with pytest.raises(AssertionError, match="platform and security_runner"):
+        KeychainGuard()
+    argv = keychain_argv("cursor-access-token")
+    assert argv[0] == "security"
+    assert "-w" not in argv
+    assert "-g" not in argv
+    assert "--password" not in argv
+    home = tmp_path / "home"
+    home.mkdir()
+    _plant_account_plugins(home)
+    blob = json.dumps(scan_isolated_home_plugins(home))
+    assert _PLUGIN_SECRET not in blob
+    assert _KEYCHAIN_SECRET not in blob
+    api_key = os.environ.get("CURSOR_API_KEY") or ""
+    if api_key:
+        assert api_key not in blob
+
+
+def test_L_existing_isolation_behavior_remains_intact(tmp_path: Path):
+    assert CURSOR_PERMISSIONS["approve_mcps"] is False
+    command = build_cursor_command(
+        binary="cursor-agent",
+        prompt="hello",
+        model="gpt-5.5-medium",
+    )
+    assert "--plugin-dir" not in command
+    assert "--approve-mcps" not in command
+    assert "--trust" in command
+    state = tmp_path / "userhome"
+    fake = FakeCursor(projects_state=state)
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        state_home=state,
+        isolation="mcp-toggle",
+        conditions=["baseline"],
+        stamp="isolation-intact",
+        results_dir=tmp_path / "isolation-intact",
+    ))
+    assert report["recorded_session_count"] == 5
+    assert report["stopped_early"] is False
+    assert not (state / ".cursor" / "settings.json").exists()
+    for session in report["sessions"]:
+        scan = session["supplemental_telemetry"]["mcp_plugin_scan"]
+        assert scan["applicable"] is False
+        assert scan["names"] == []
+        evidence = session["supplemental_telemetry"]["isolation_evidence"]
+        assert evidence["strategy"] == "mcp-toggle"
+        assert session["valid"] is True

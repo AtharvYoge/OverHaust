@@ -47,9 +47,13 @@ from benchmarks.layer4.cursor_condition import (
     build_cursor_command,
     build_cursor_env,
     cursor_agent_env,
+    PLUGIN_INVALID_PREFIX,
     cursor_hook_command,
+    plugin_invalid_reason,
     prepare_session_workspace,
     redact_cursor,
+    scan_isolated_home_plugins,
+    seed_isolated_plugin_disable,
     telemetry_catalog_lines,
     verify_hook_layout,
     write_prompt_file,
@@ -590,6 +594,7 @@ def _preflight_report(
     try:
         if isolation == ISOLATION_HOME:
             probe_home = Path(tempfile.mkdtemp(prefix="layer4-cursor-home-"))
+            seed_isolated_plugin_disable(probe_home)
             _preflight_cwd(probe_home, state_home)
             child = cursor_agent_env(env, home=probe_home)
             cwd = probe_home
@@ -660,6 +665,26 @@ def _preflight_report(
         return report
     finally:
         if probe_home is not None:
+            try:
+                scan = scan_isolated_home_plugins(probe_home)
+            except Exception as exc:
+                scan = {
+                    "names": ["mcp_plugin_scan_failed"],
+                    "files_checked": [],
+                    "clean": False,
+                    "detail": type(exc).__name__,
+                }
+            report["mcp_plugin_scan"] = scan
+            home = dict(report.get("isolated_home") or {})
+            home["mcp_plugin_scan"] = scan
+            if scan.get("names"):
+                home["checked"] = True
+                home["usable"] = False
+                reason = plugin_invalid_reason(list(scan["names"]))
+                home["detail"] = (str(home.get("detail") or "") + " " + reason).strip()
+                report["selected_usable"] = False
+                report["detail"] = (str(report.get("detail") or "") + " " + reason).strip()
+            report["isolated_home"] = home
             shutil.rmtree(probe_home, ignore_errors=True)
 
 
@@ -917,6 +942,8 @@ def _execute_session(
 
     keychain = KeychainGuard(config.security_runner, config.platform)
     try:
+        if child_home is not None:
+            seed_isolated_plugin_disable(child_home)
         keychain.snapshot()
         if config.isolation == ISOLATION_MCP and dest.is_dir():
             toggle = WorkspaceMcpDisable(state_home, dest, binary, runner, child_env)
@@ -973,6 +1000,27 @@ def _execute_session(
                 "unchanged": False if on_mac else None,
                 "secret_read": False,
                 "detail": f"{type(exc).__name__}: {exc}",
+            }
+        if config.isolation == ISOLATION_HOME:
+            try:
+                isolation_evidence["mcp_plugin_scan"] = scan_isolated_home_plugins(session_home)
+            except Exception as exc:
+                isolation_evidence["mcp_plugin_scan"] = {
+                    "names": ["mcp_plugin_scan_failed"],
+                    "files_checked": [],
+                    "clean": False,
+                    "detail": type(exc).__name__,
+                }
+        else:
+            isolation_evidence["mcp_plugin_scan"] = {
+                "names": [],
+                "files_checked": [],
+                "clean": True,
+                "applicable": False,
+                "detail": (
+                    "mcp-toggle inherits the real HOME. Plugin settings are not "
+                    "written there, and that HOME is not scanned."
+                ),
             }
 
     post_layout = prepared.layout
@@ -1045,7 +1093,94 @@ def _execute_session(
         prompt_file_written=prompt_written,
         isolation_evidence=isolation_evidence,
     )
-    return session_from_capture(capture, task)
+    try:
+        return session_from_capture(capture, task)
+    except Exception as exc:
+        return _session_after_failure(
+            plan,
+            workspace,
+            config,
+            probe,
+            model,
+            session_home,
+            isolation_evidence,
+            exc,
+        )
+
+
+def _scan_home_or_failed(home: Path) -> Dict[str, Any]:
+    """Scan before cleanup. A missing home or a scanner error is a finding."""
+    try:
+        if not home.is_dir():
+            return {
+                "names": ["mcp_plugin_scan_failed"],
+                "files_checked": [],
+                "clean": False,
+                "detail": "session home missing",
+            }
+        return scan_isolated_home_plugins(home)
+    except Exception as exc:
+        return {
+            "names": ["mcp_plugin_scan_failed"],
+            "files_checked": [],
+            "clean": False,
+            "detail": type(exc).__name__,
+        }
+
+
+def _apply_plugin_scan(session: Layer4SessionResult, scan: Dict[str, Any]) -> None:
+    supplemental = dict(session.supplemental_telemetry or {})
+    supplemental["mcp_plugin_scan"] = scan
+    session.supplemental_telemetry = supplemental
+    names = [str(name) for name in (scan.get("names") or []) if name]
+    if not names:
+        return
+    reason = plugin_invalid_reason(names)
+    reasons = list(session.invalid_reasons or [])
+    if reason not in reasons:
+        reasons.append(reason)
+    session.invalid_reasons = reasons
+    session.valid = False
+
+
+def _session_after_failure(
+    plan: SessionPlan,
+    workspace: Layer4Workspace,
+    config: CursorRunConfig,
+    probe: CursorProbe,
+    model: str,
+    session_home: Path,
+    isolation_evidence: Dict[str, Any],
+    exc: BaseException,
+) -> Layer4SessionResult:
+    """Record the plugin scan even when session assembly raises."""
+    if config.isolation == ISOLATION_HOME and "mcp_plugin_scan" not in isolation_evidence:
+        isolation_evidence["mcp_plugin_scan"] = _scan_home_or_failed(session_home)
+    elif config.isolation != ISOLATION_HOME and "mcp_plugin_scan" not in isolation_evidence:
+        isolation_evidence["mcp_plugin_scan"] = {
+            "names": [],
+            "files_checked": [],
+            "clean": True,
+            "applicable": False,
+            "detail": (
+                "mcp-toggle inherits the real HOME. Plugin settings are not "
+                "written there, and that HOME is not scanned."
+            ),
+        }
+    session = error_session(
+        plan,
+        snapshot_hash=workspace.snapshot_hash,
+        probe=probe,
+        message=f"{type(exc).__name__}: {exc}",
+        started_at=_now(),
+        finished_at=_now(),
+        model_requested=model,
+        isolation=config.isolation,
+    )
+    scan = isolation_evidence.get("mcp_plugin_scan")
+    if isinstance(scan, dict):
+        _apply_plugin_scan(session, scan)
+    return session
 
 
 def _persist_raw(sessions: Sequence[Layer4SessionResult], results_dir: Path, stamp: str) -> None:
@@ -1222,6 +1357,13 @@ def _markdown(report: Dict[str, Any]) -> str:
             f"{report.get('stop_reason')}"
         )
         lines.append("")
+        preflight_scan = ((report.get("preflight") or {}).get("mcp_plugin_scan") or {})
+        preflight_names = preflight_scan.get("names") or []
+        if preflight_names:
+            lines.append(
+                "- Startup scan names: `" + ", ".join(str(name) for name in preflight_names) + "`"
+            )
+            lines.append("")
     lines.extend([
         MEANS_POLICY,
         "",
@@ -1254,6 +1396,7 @@ def _markdown(report: Dict[str, Any]) -> str:
         for session in report["sessions"]:
             lines.append(_session_row(session))
         lines.append("")
+    lines.extend(_plugin_scan_lines(report.get("sessions") or []))
     lines.extend([
         "## Means by task and condition",
         "",
@@ -1357,6 +1500,37 @@ def _cell(session: Dict[str, Any], name: str) -> str:
     return f"{figure.get('value')} ({figure.get('kind')})"
 
 
+def _plugin_scan_lines(sessions: Sequence[Dict[str, Any]]) -> List[str]:
+    if not sessions:
+        return []
+    lines = [
+        "## MCP and plugin scan",
+        "",
+        "Each isolated-home session records `mcp_plugin_scan` before its temp "
+        "HOME is deleted, including when the session fails. Empty `names` means "
+        "those paths were checked and no unexpected plugin, MCP server, or "
+        "MCP connection was found. OverHaust in the temp HOME is unexpected. "
+        "Only the harness sentinel `layer4-home-sentinel` is ignored.",
+        "",
+    ]
+    for session in sessions:
+        supplemental = session.get("supplemental_telemetry") or {}
+        scan = supplemental.get("mcp_plugin_scan")
+        if not isinstance(scan, dict):
+            evidence = supplemental.get("isolation_evidence") or {}
+            scan = evidence.get("mcp_plugin_scan") if isinstance(evidence, dict) else None
+        if not isinstance(scan, dict):
+            continue
+        names = scan.get("names") or []
+        shown = ", ".join(names) if names else "(none)"
+        checked = ", ".join(scan.get("files_checked") or []) or "(none)"
+        lines.append(
+            f"- `{session.get('session_id')}`: names `{shown}`; files checked `{checked}`"
+        )
+    lines.append("")
+    return lines
+
+
 def _session_row(session: Dict[str, Any]) -> str:
     return (
         "| {order} | `{sid}` | `{task}` | {cond} | {rep} | {outcome} | {valid} | {correct} | "
@@ -1453,6 +1627,21 @@ def _methodology() -> str:
         "loaded under mcp-toggle. A session where overhaust is still listed "
         "or loaded is invalid.",
         "",
+        "Isolated-home writes `{\"plugins\": {}}` to `.cursor/settings.json` in "
+        "the temp HOME before any cursor-agent process, for both conditions "
+        "and for preflight. That is the setting cursor-agent 2026.09.26 uses "
+        "for local plugins (only entries with enabled:true load). The command "
+        "does not pass `--plugin-dir` or `--approve-mcps`. Account cursor-public "
+        "plugins still sync on authenticated profiles; no supported flag "
+        "disables that, and plugin MCP servers bypass mcp-approvals.json. "
+        "After the probe and after every session, including when the session "
+        "raises or times out, and before the temp HOME is deleted, the harness "
+        "scans that HOME for plugin cache entries, MCP server names (including "
+        "OverHaust), mcp-auth.json registration names, and npx package fetches. "
+        "Any name makes the session invalid and stops the run. A name found "
+        "in the probe stops the run before session 0 and still writes the "
+        "report. The report records `mcp_plugin_scan` even when no names are found.",
+        "",
         "Injection is checked from the hook debug record (fired, error, exact "
         "context bytes, ESTIMATED TokenEstimator tokens, latency). When "
         "`~/.cursor/chats/<hash>/<session>/store.db` can be scanned, the "
@@ -1473,12 +1662,20 @@ def _methodology() -> str:
 
 
 def _stop_reason(session: Layer4SessionResult) -> Optional[str]:
-    reasons = set(session.invalid_reasons or [])
+    reasons = list(session.invalid_reasons or [])
+    reason_set = set(reasons)
     parts: List[str] = []
-    if reasons & {"overhaust_mcp_tool_called", "overhaust_mcp_tool_available"}:
+    if reason_set & {"overhaust_mcp_tool_called", "overhaust_mcp_tool_available"}:
         parts.append(MCP_STOP_REASON)
-    if "keychain_modified" in reasons:
+    if "keychain_modified" in reason_set:
         parts.append(KEYCHAIN_STOP_REASON)
+    for reason in reasons:
+        if reason.startswith(PLUGIN_INVALID_PREFIX):
+            parts.append(
+                reason
+                + " That session is invalid and the run stopped before the next session."
+            )
+            break
     if not parts:
         return None
     return " ".join(parts)
@@ -1709,86 +1906,113 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                     platform=config.platform,
                 )
                 if not preflight.get("selected_usable"):
-                    raise PreflightError(
-                        "Cursor preflight failed. No model session was started. "
-                        + json.dumps(preflight)
+                    plugin_names = list(
+                        ((preflight.get("mcp_plugin_scan") or {}).get("names")) or []
                     )
-                if probe is None:
-                    probe = CursorProbe(
-                        agent="cursor",
-                        version=preflight.get("version"),
-                        version_source=str(preflight.get("version_source") or "unavailable"),
-                        binary=binary,
-                        warning=None,
-                    )
-                guard = CursorStateGuard(state_home)
-                guard.snapshot()
-                run_dir = Path(tempfile.mkdtemp(prefix="layer4-cursor-"))
-                try:
-                    for index, plan in enumerate(plans):
-                        try:
-                            session = _execute_session(
-                                plan,
-                                by_id[plan.task_id],
-                                workspace,
-                                config,
-                                probe=probe,
-                                binary=binary,
-                                env=env,
-                                run_dir=run_dir,
-                                runner=runner,
-                                hook_command=hook_command,
-                                state_home=state_home,
-                                commit=commit,
-                            )
-                        except Exception as exc:
-                            session = error_session(
-                                plan,
-                                snapshot_hash=workspace.snapshot_hash,
-                                probe=probe,
-                                message=f"{type(exc).__name__}: {exc}",
-                                started_at=_now(),
-                                finished_at=_now(),
-                                model_requested=model,
-                                isolation=config.isolation,
-                            )
-                        sessions.append(session)
-                        reason = _stop_reason(session)
-                        if reason:
-                            stopped_at = session.session_id
-                            stop_reason = reason
-                            break
-                        if index in gate_set:
-                            interim_paths = write_cursor_report(
-                                assemble(interim=True, interim_after=index),
-                                results_dir,
-                                stamp=f"{used_stamp}-interim-after-{index}",
-                            )
-                            if config.gate_wait is not None:
-                                decision = str(config.gate_wait(gate_path)).strip().lower()
-                            else:
-                                decision = poll_gate_file(gate_path, config.gate_sleeper)
-                            if decision not in _GATE_DECISIONS:
-                                raise PreflightError(
-                                    f"Gate decision {decision!r} is not continue or stop"
+                    if plugin_names:
+                        stopped_at = "preflight"
+                        stop_reason = (
+                            plugin_invalid_reason(plugin_names)
+                            + " Startup scan found an unexpected plugin, MCP server, "
+                            "or MCP connection before session 0. No further sessions "
+                            "were launched."
+                        )
+                    else:
+                        raise PreflightError(
+                            "Cursor preflight failed. No model session was started. "
+                            + json.dumps(preflight)
+                        )
+                else:
+                    if probe is None:
+                        probe = CursorProbe(
+                            agent="cursor",
+                            version=preflight.get("version"),
+                            version_source=str(preflight.get("version_source") or "unavailable"),
+                            binary=binary,
+                            warning=None,
+                        )
+                    guard = CursorStateGuard(state_home)
+                    guard.snapshot()
+                    run_dir = Path(tempfile.mkdtemp(prefix="layer4-cursor-"))
+                    try:
+                        for index, plan in enumerate(plans):
+                            try:
+                                session = _execute_session(
+                                    plan,
+                                    by_id[plan.task_id],
+                                    workspace,
+                                    config,
+                                    probe=probe,
+                                    binary=binary,
+                                    env=env,
+                                    run_dir=run_dir,
+                                    runner=runner,
+                                    hook_command=hook_command,
+                                    state_home=state_home,
+                                    commit=commit,
                                 )
-                            gate_events.append({
-                                "index": index,
-                                "time": _now(),
-                                "decision": decision,
-                                "interim_json": interim_paths["json"],
-                                "interim_md": interim_paths["md"],
-                                "gate_file": str(gate_path),
-                            })
-                            if decision == "stop":
+                            except Exception as exc:
+                                session = error_session(
+                                    plan,
+                                    snapshot_hash=workspace.snapshot_hash,
+                                    probe=probe,
+                                    message=f"{type(exc).__name__}: {exc}",
+                                    started_at=_now(),
+                                    finished_at=_now(),
+                                    model_requested=model,
+                                    isolation=config.isolation,
+                                )
+                                home = run_dir / plan.session_id / "home"
+                                if config.isolation == ISOLATION_HOME:
+                                    _apply_plugin_scan(session, _scan_home_or_failed(home))
+                                else:
+                                    _apply_plugin_scan(session, {
+                                        "names": [],
+                                        "files_checked": [],
+                                        "clean": True,
+                                        "applicable": False,
+                                        "detail": (
+                                            "mcp-toggle inherits the real HOME. Plugin settings "
+                                            "are not written there, and that HOME is not scanned."
+                                        ),
+                                    })
+                            sessions.append(session)
+                            reason = _stop_reason(session)
+                            if reason:
                                 stopped_at = session.session_id
-                                stop_reason = f"gate declined after session {index}"
+                                stop_reason = reason
                                 break
-                    _persist_raw(sessions, results_dir, used_stamp)
-                finally:
-                    shutil.rmtree(run_dir, ignore_errors=True)
-                    state_restore = guard.restore()
-                    mcp_cleanup = _mcp_cleanup_report(sessions, config.isolation)
+                            if index in gate_set:
+                                interim_paths = write_cursor_report(
+                                    assemble(interim=True, interim_after=index),
+                                    results_dir,
+                                    stamp=f"{used_stamp}-interim-after-{index}",
+                                )
+                                if config.gate_wait is not None:
+                                    decision = str(config.gate_wait(gate_path)).strip().lower()
+                                else:
+                                    decision = poll_gate_file(gate_path, config.gate_sleeper)
+                                if decision not in _GATE_DECISIONS:
+                                    raise PreflightError(
+                                        f"Gate decision {decision!r} is not continue or stop"
+                                    )
+                                gate_events.append({
+                                    "index": index,
+                                    "time": _now(),
+                                    "decision": decision,
+                                    "interim_json": interim_paths["json"],
+                                    "interim_md": interim_paths["md"],
+                                    "gate_file": str(gate_path),
+                                })
+                                if decision == "stop":
+                                    stopped_at = session.session_id
+                                    stop_reason = f"gate declined after session {index}"
+                                    break
+                        _persist_raw(sessions, results_dir, used_stamp)
+                    finally:
+                        shutil.rmtree(run_dir, ignore_errors=True)
+                        state_restore = guard.restore()
+                        mcp_cleanup = _mcp_cleanup_report(sessions, config.isolation)
             else:
                 probe = probe or CursorProbe(
                     agent="cursor",

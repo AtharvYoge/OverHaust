@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,6 +85,78 @@ CURSOR_PERMISSIONS = {
     "stdin": "/dev/null",
 }
 
+# cursor-agent 2026.09.26 reads <root>/.cursor/settings.json and loads only
+# plugins entries with enabled:true (bundle functions Uc/Wc). An empty object
+# enables none. --plugin-dir is the only plugin-loading CLI flag and is not
+# passed. --approve-mcps is not passed. Account cursor-public sync is not
+# controlled by this file; see PLUGIN_ACCOUNT_SYNC_LIMIT.
+PLUGIN_SETTINGS_RELATIVE = ".cursor/settings.json"
+PLUGIN_SETTINGS_DOCUMENT = {"plugins": {}}
+PLUGIN_DISABLE_MECHANISM = (
+    "temp HOME .cursor/settings.json plugins:{}; "
+    "--plugin-dir and --approve-mcps omitted"
+)
+PLUGIN_ACCOUNT_SYNC_LIMIT = (
+    "cursor-agent 2026.09.26 authenticated profiles "
+    "(src/local-agent-profile.ts remote and local-authenticated) set "
+    "enableMarketplacePlugins and enableFirstPartyPlugins true. "
+    "Those flags are false only on local-authless, which also disables "
+    "Cursor auth. No CLI flag, env var, or cli-config.json field disables "
+    "account plugin sync for an authenticated session. "
+    "cursor-agent plugin has only marketplace add/list/remove/update. "
+    "The temp-home scan is the fail-closed check."
+)
+PLUGIN_INVALID_PREFIX = "unexpected MCP/plugin present: "
+# The preflight probe writes this sentinel into the temp HOME mcp.json.
+# OverHaust is not a harness server. An OverHaust MCP entry in the temp HOME
+# is an unexpected server and must be reported.
+_HARNESS_MCP_NAMES = frozenset({"layer4-home-sentinel"})
+PLUGIN_CONNECTION_DETECTION = (
+    "Detectable connection evidence is the server name in mcp-auth.json "
+    "and the package name of an .npm/_npx fetch. "
+    "cursor-agent mcp list does not show plugin MCP servers. "
+    "The harness does not read the process table or sockets, so a plugin MCP "
+    "process that exits without writing mcp-auth.json or an npx package is not visible."
+)
+_SECRET_KEY = re.compile(
+    r"^(?:client_secret|client_id|access_token|refresh_token|id_token|api_key|"
+    r"apikey|password|secret|token|authorization|credential|private_key|auth_token)$",
+    re.IGNORECASE,
+)
+_PLUGIN_NAME = re.compile(r"^@?[A-Za-z0-9][A-Za-z0-9._@/+-]{0,119}$")
+_NAME_FIELDS = frozenset({
+    "name",
+    "serverName",
+    "server_name",
+    "clientName",
+    "client_name",
+    "identifier",
+    "pluginId",
+    "plugin_id",
+})
+_CONTAINER_KEYS = frozenset({
+    "mcpServers",
+    "servers",
+    "clients",
+    "registrations",
+    "entries",
+    "metadata",
+    "plugins",
+    "marketplaces",
+})
+_PLUGIN_SCAN_ROOTS = (
+    ".cursor/settings.json",
+    ".cursor/plugins/cache",
+    ".cursor/plugins/local",
+    ".cursor/plugins/local-marketplaces.json",
+    ".cursor/plugins/marketplaces",
+    ".cursor/mcp.json",
+    ".cursor/projects",
+    ".claude/settings.json",
+    ".claude/plugins",
+    ".npm/_npx",
+)
+
 
 @dataclass
 class HookLayout:
@@ -128,7 +201,7 @@ def build_cursor_command(*, binary: str, prompt: str, model: str) -> List[str]:
         raise ValueError("cursor-agent requires an explicit --model")
     if prompt == "-" or prompt.startswith("-"):
         raise ValueError("Refusing a prompt cursor-agent would treat as a flag.")
-    return [
+    command = [
         binary,
         "-p",
         "--output-format", "stream-json",
@@ -136,6 +209,369 @@ def build_cursor_command(*, binary: str, prompt: str, model: str) -> List[str]:
         "--model", model,
         prompt,
     ]
+    # Plugin isolation is a temp-HOME settings file, not an argv flag.
+    # --plugin-dir would load extra plugins. --approve-mcps would approve MCP servers.
+    if "--plugin-dir" in command or "--approve-mcps" in command:
+        raise ValueError("cursor command must not load plugins or approve MCP servers")
+    return command
+
+
+def plugin_invalid_reason(names: Sequence[str]) -> str:
+    return PLUGIN_INVALID_PREFIX + ", ".join(names)
+
+
+def seed_isolated_plugin_disable(home: Path) -> None:
+    """Write the empty local-plugin list into a temp HOME. Never touch another home."""
+    root = home.resolve()
+    cursor_dir = root / ".cursor"
+    cursor_dir.mkdir(parents=True, exist_ok=True)
+    path = cursor_dir / "settings.json"
+    if root not in path.resolve().parents:
+        raise ValueError("refusing to write plugin settings outside the temp HOME")
+    existing: Dict[str, Any] = {}
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            loaded = {}
+        if isinstance(loaded, dict):
+            existing = loaded
+    existing["plugins"] = {}
+    path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+
+
+def scan_isolated_home_plugins(home: Path) -> Dict[str, Any]:
+    """
+    Names only. File bodies, tokens, and secret values are not copied out.
+
+    A clean result still lists the paths that were checked.
+    """
+    root = home.resolve()
+    names: List[str] = []
+    files: List[str] = []
+    for relative in _PLUGIN_SCAN_ROOTS:
+        path = root / relative
+        files.append(relative)
+        if not path.exists() or path.is_symlink():
+            continue
+        if path.is_dir():
+            names.extend(_names_under_dir(root, path, relative, files))
+        elif path.is_file():
+            names.extend(_names_in_file(path, relative))
+    unique = sorted({name for name in names if name and name.lower() not in _HARNESS_MCP_NAMES})
+    return {
+        "names": unique,
+        "files_checked": files,
+        "clean": not unique,
+        "mechanism": PLUGIN_DISABLE_MECHANISM,
+        "account_sync": PLUGIN_ACCOUNT_SYNC_LIMIT,
+        "connection_detection": PLUGIN_CONNECTION_DETECTION,
+    }
+
+
+def _rel(root: Path, path: Path) -> str:
+    return path.resolve().relative_to(root).as_posix()
+
+
+def _inside(root: Path, path: Path) -> bool:
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return False
+    return resolved == root or root in resolved.parents
+
+
+def _names_under_dir(root: Path, path: Path, relative: str, files: List[str]) -> List[str]:
+    found: List[str] = []
+    if relative == ".cursor/plugins/cache":
+        found.extend(_plugin_cache_names(path))
+    elif relative in {".cursor/plugins/local", ".claude/plugins"}:
+        prefix = "local" if relative.endswith("/local") else "claude"
+        found.extend(_child_dir_names(path, prefix))
+    elif relative == ".cursor/plugins/marketplaces":
+        found.extend(_child_dir_names(path, "marketplace"))
+    elif relative == ".cursor/projects":
+        found.extend(_project_plugin_names(root, path, files))
+    elif relative == ".npm/_npx":
+        found.extend(_npx_package_names(root, path, files))
+    return found
+
+
+def _child_dir_names(path: Path, prefix: str) -> List[str]:
+    names: List[str] = []
+    try:
+        children = list(path.iterdir())
+    except OSError:
+        return names
+    for child in children:
+        if child.is_symlink() or not child.is_dir() or child.name.startswith("."):
+            continue
+        safe = _safe_plugin_name(child.name)
+        if safe:
+            names.append(f"{prefix}/{safe}")
+    return names
+
+
+def _plugin_cache_names(cache: Path) -> List[str]:
+    names: List[str] = []
+    try:
+        marketplaces = list(cache.iterdir())
+    except OSError:
+        return names
+    for marketplace in marketplaces:
+        if marketplace.is_symlink() or not marketplace.is_dir() or marketplace.name.startswith("."):
+            continue
+        market = _safe_plugin_name(marketplace.name)
+        if not market:
+            continue
+        try:
+            plugins = list(marketplace.iterdir())
+        except OSError:
+            names.append(market)
+            continue
+        plugin_dirs = [
+            child for child in plugins
+            if not child.is_symlink() and child.is_dir() and not child.name.startswith(".")
+        ]
+        if not plugin_dirs:
+            if any(not child.name.startswith(".") for child in plugins):
+                names.append(market)
+            continue
+        for plugin in plugin_dirs:
+            plugin_name = _safe_plugin_name(plugin.name)
+            if plugin_name:
+                names.append(f"{market}/{plugin_name}")
+    return names
+
+
+def _project_plugin_names(root: Path, projects: Path, files: List[str]) -> List[str]:
+    names: List[str] = []
+    for path in _walk_files(root, projects, {"mcp-auth.json", "mcp.json"}):
+        relative = _rel(root, path)
+        files.append(relative)
+        names.extend(_names_in_file(path, relative))
+    return names
+
+
+def _npx_package_names(root: Path, npx: Path, files: List[str]) -> List[str]:
+    names: List[str] = []
+    for path in _walk_files(root, npx, {"package.json"}):
+        files.append(_rel(root, path))
+        names.extend(_package_json_name(path))
+    for modules in _walk_dirs(root, npx, "node_modules"):
+        names.extend(_node_module_names(modules))
+    return names
+
+
+def _walk_files(root: Path, start: Path, names: set) -> List[Path]:
+    found: List[Path] = []
+    if not _inside(root, start):
+        return found
+    for dirpath, dirnames, filenames in os.walk(start, followlinks=False):
+        current = Path(dirpath)
+        if not _inside(root, current):
+            dirnames[:] = []
+            continue
+        dirnames[:] = [name for name in dirnames if not name.startswith(".") and not (current / name).is_symlink()]
+        for filename in filenames:
+            if filename in names:
+                path = current / filename
+                if not path.is_symlink() and _inside(root, path):
+                    found.append(path)
+    return found
+
+
+def _walk_dirs(root: Path, start: Path, dirname: str) -> List[Path]:
+    found: List[Path] = []
+    if not _inside(root, start):
+        return found
+    for dirpath, dirnames, _filenames in os.walk(start, followlinks=False):
+        current = Path(dirpath)
+        if not _inside(root, current):
+            dirnames[:] = []
+            continue
+        dirnames[:] = [name for name in dirnames if not (current / name).is_symlink()]
+        if current.name == dirname:
+            found.append(current)
+            dirnames[:] = []
+    return found
+
+
+def _names_in_file(path: Path, relative: str) -> List[str]:
+    if path.name == "mcp-auth.json":
+        return _json_identifier_names(path, relative, top_level_keys=True)
+    if path.name == "mcp.json":
+        return _mcp_json_names(path, relative)
+    if path.name == "settings.json":
+        return _settings_plugin_names(path)
+    if path.name == "local-marketplaces.json":
+        return _marketplace_file_names(path)
+    return []
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return None
+    if size > 2_000_000:
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+
+
+def _json_identifier_names(path: Path, relative: str, *, top_level_keys: bool) -> List[str]:
+    data = _read_json(path)
+    if data is None:
+        return [f"unparsed:{relative}"]
+    names: List[str] = []
+    _collect_identifiers(data, names, top=top_level_keys)
+    return names
+
+
+def _collect_identifiers(value: Any, names: List[str], *, top: bool) -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str) or _is_secret_key(key):
+                continue
+            if top and key not in _CONTAINER_KEYS:
+                safe = _safe_plugin_name(key)
+                if safe:
+                    names.append(safe)
+            if key in _NAME_FIELDS and isinstance(item, str):
+                safe = _safe_plugin_name(item)
+                if safe:
+                    names.append(safe)
+            _collect_identifiers(item, names, top=False)
+        return
+    if isinstance(value, list):
+        for item in value:
+            _collect_identifiers(item, names, top=False)
+
+
+def _mcp_json_names(path: Path, relative: str) -> List[str]:
+    data = _read_json(path)
+    if not isinstance(data, dict):
+        return [f"unparsed:{relative}"]
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict):
+        return []
+    names: List[str] = []
+    for key in servers:
+        if not isinstance(key, str):
+            continue
+        safe = _safe_plugin_name(key)
+        if safe and safe.lower() not in _HARNESS_MCP_NAMES:
+            names.append(safe)
+    return names
+
+
+def _settings_plugin_names(path: Path) -> List[str]:
+    data = _read_json(path)
+    if not isinstance(data, dict):
+        return []
+    names: List[str] = []
+    plugins = data.get("plugins")
+    if isinstance(plugins, dict):
+        for key, entry in plugins.items():
+            enabled = entry is True or (isinstance(entry, dict) and entry.get("enabled") is True)
+            if not enabled or not isinstance(key, str):
+                continue
+            safe = _safe_plugin_name(key)
+            if safe:
+                names.append(safe)
+    enabled_plugins = data.get("enabledPlugins")
+    if isinstance(enabled_plugins, dict):
+        for key, entry in enabled_plugins.items():
+            if entry is True and isinstance(key, str):
+                safe = _safe_plugin_name(key)
+                if safe:
+                    names.append(safe)
+    return names
+
+
+def _marketplace_file_names(path: Path) -> List[str]:
+    data = _read_json(path)
+    if not isinstance(data, dict):
+        return []
+    names: List[str] = []
+    marketplaces = data.get("marketplaces")
+    if not isinstance(marketplaces, list):
+        return names
+    for marketplace in marketplaces:
+        if not isinstance(marketplace, dict):
+            continue
+        market = marketplace.get("name") if isinstance(marketplace.get("name"), str) else ""
+        plugins = marketplace.get("plugins")
+        if not isinstance(plugins, list):
+            continue
+        for plugin in plugins:
+            if not isinstance(plugin, dict) or plugin.get("enabled") is not True:
+                continue
+            plugin_name = plugin.get("name")
+            if not isinstance(plugin_name, str):
+                continue
+            safe = _safe_plugin_name(plugin_name)
+            if not safe:
+                continue
+            market_safe = _safe_plugin_name(market) if market else None
+            names.append(f"{market_safe}/{safe}" if market_safe else safe)
+    return names
+
+
+def _package_json_name(path: Path) -> List[str]:
+    data = _read_json(path)
+    if not isinstance(data, dict):
+        return []
+    name = data.get("name")
+    if not isinstance(name, str):
+        return []
+    safe = _safe_plugin_name(name)
+    return [safe] if safe else []
+
+
+def _node_module_names(modules: Path) -> List[str]:
+    names: List[str] = []
+    try:
+        children = list(modules.iterdir())
+    except OSError:
+        return names
+    for child in children:
+        if child.is_symlink() or not child.is_dir():
+            continue
+        if child.name.startswith("@") and not child.name.startswith("."):
+            try:
+                scoped = list(child.iterdir())
+            except OSError:
+                continue
+            for package in scoped:
+                if package.is_symlink() or not package.is_dir():
+                    continue
+                safe = _safe_plugin_name(f"{child.name}/{package.name}")
+                if safe:
+                    names.append(safe)
+            continue
+        if child.name.startswith("."):
+            continue
+        safe = _safe_plugin_name(child.name)
+        if safe:
+            names.append(safe)
+    return names
+
+
+def _is_secret_key(key: str) -> bool:
+    return bool(_SECRET_KEY.match(key.replace("-", "_")))
+
+
+def _safe_plugin_name(value: str) -> Optional[str]:
+    text = value.strip()
+    if not text or not _PLUGIN_NAME.match(text):
+        return None
+    if text.lower() in _HARNESS_MCP_NAMES:
+        return None
+    return text
 
 
 def write_prompt_file(

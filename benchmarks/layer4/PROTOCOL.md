@@ -288,6 +288,60 @@ condition may have OverHaust MCP tools. Two strategies:
 `mcp list` and `mcp disable` start configured MCP servers. Each workspace
 calls each command once. Cleanup does not call them again.
 
+### Account plugins in the isolated temp HOME
+
+Both conditions use the same temp HOME. The only intended difference is the
+OverHaust `sessionStart` hook.
+
+Supported controls, applied in the temp HOME only (never the real
+`~/.cursor`, and the model is not changed):
+
+- `~/.cursor/settings.json` key `plugins` set to `{}`. cursor-agent
+  2026.09.26 loads only entries with `enabled: true` (bundle functions
+  `Uc`/`Wc`; changelog 2026-05-20, local plugins). An empty object enables
+  none of those settings.json plugins.
+- `--plugin-dir` is omitted. `--help` describes it as "Load a local plugin
+  directory". It only adds directories.
+- `--approve-mcps` is omitted (`approve_mcps` stays false). `--help`
+  describes it as "Automatically approve all MCP servers". That flag would
+  approve project `.cursor/mcp.json` servers. It is not a plugin switch.
+
+Those controls do not stop account plugin sync. `cursor-agent plugin --help`
+has only `marketplace add|list|remove|update`. `cli-config.json` has no
+plugin field. `LocalPluginsService.load` skips plugin loading only when
+third-party, first-party, and user-local plugins are all disabled. The
+authenticated profiles in `src/local-agent-profile.ts` (`remote` and
+`local-authenticated`) set `enableMarketplacePlugins` and
+`enableFirstPartyPlugins` true, so that skip does not run. Those flags are
+false only for `local-authless`, which also sets `requiresCursorAuth` and
+`enableCursorBackendServices` false. The harness does not use authless mode.
+Plugin MCP definitions are built with an empty `configPath`, and the approval
+middleware skips `mcp-approvals.json` unless the config path is the project
+`.cursor/mcp.json`. An empty approvals file therefore does not stop plugin
+MCP servers from loading. There is no supported authenticated CLI or config
+switch in cursor-agent 2026.09.26 that prevents account plugins and their
+MCP servers from loading.
+
+The fail-closed check is a name-only scan of the temp HOME. It runs after
+the preflight probe, before session 0, and after every session before that
+HOME is deleted. The session scan is in a `finally`, so it still runs when
+the agent raises, times out, or session assembly raises. It records plugin
+cache directories, enabled settings.json plugins, `mcp.json` server names,
+`mcp-auth.json` registration names, and npx package names. The harness
+sentinel `layer4-home-sentinel` is ignored. OverHaust is not. Token values
+and file bodies are not recorded. Any other name marks the session invalid
+(`unexpected MCP/plugin present: <names>`) and stops the run. A name found
+in the probe writes the report with that `stop_reason` and launches no
+sessions. A clean scan is still stored as `mcp_plugin_scan`.
+
+`cursor-agent mcp list` does not show plugin MCP servers. Connection
+evidence the scan can see is an `mcp-auth.json` registration name or an
+`.npm/_npx` package. The harness does not read the process table or sockets.
+A plugin MCP process that exits without one of those files is not visible.
+
+`mcp-toggle` inherits the real HOME, so this seed and scan are not applied
+there.
+
 Preflight (`--preflight`) checks the CLI, auth, whether the model is listed,
 and only the strategy named by `--isolation`. Every preflight command uses a
 throwaway directory as cwd. It does not use the user home or a project
@@ -368,8 +422,10 @@ invalid. If the store cannot be parsed, verification is `hook-log-only`.
 
 Invalid sessions (bad snapshot, wrong hooks file, hook error, empty context,
 MCP tool available or called, marker mismatch, overhaust still listed after
-a workspace disable, a pre-existing project slug touched, or slug cleanup
-not verified) stay in the dataset and are excluded from means. Failed
+a workspace disable, a pre-existing project slug touched, slug cleanup
+not verified, or an unexpected plugin, MCP server, or MCP connection in the
+isolated temp HOME, including OverHaust) stay in the dataset and are excluded
+from means. An unexpected plugin or MCP name also stops the run. Failed
 outcomes and incorrect answers stay in the dataset and in the primary means.
 Timeouts are recorded. Unavailable figures are not treated as zero.
 
