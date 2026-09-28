@@ -214,3 +214,234 @@ directory as other harness runs):
 
 If a stamp is already taken, the writer appends `-1`, `-2`, … and does not
 overwrite. Failed sessions stay in the JSON.
+
+## Cursor adapter
+
+Cursor is a separate adapter (`--agent cursor`). It does not use Codex homes,
+Codex exec JSONL, or Codex token accounting. Codex behavior in this file is
+unchanged.
+
+| Preset | Matrix | Sessions |
+|--------|--------|----------|
+| `pilot` | all 5 Layer 3 initial tasks × `baseline`, `overhaust` × 1 rep | 10 |
+| `full` | those tasks × both conditions × 2 reps | 20 |
+
+Order is the same pair-counterbalanced generator as Codex (`random.Random(seed)`).
+With one rep, each task has one pair and the within-pair order is the odd-rep
+rule. Default model is `gpt-5.5-medium`. There is no plain `gpt-5.5` id.
+
+The verified headless command is:
+
+`cursor-agent -p --output-format stream-json --trust --model <id> '<prompt>'`
+
+with stdin from `/dev/null`. `--trust` is required. `--force` is not added.
+
+### Condition
+
+| Condition | What changes |
+|-----------|----------------|
+| `baseline` | Fresh copy of the LabKOT fixture. No `.cursor/hooks.json`. No OverHaust rules or MCP config. |
+| `overhaust` | Same argv, model, and prompt. The copy contains only `.cursor/hooks.json` with a `sessionStart` hook: `scripts/integrations/overhaust_cursor_session_start_hook.py`. |
+
+The hook calls `invoke_context_request(project_id, prompt, memory_store=...)`.
+`sessionStart` stdin has no user prompt, and Cursor's `session_id` does not
+exist until the hook runs, so the harness cannot key the prompt on that id.
+It writes a mode-0600 JSON file in the session directory
+(`harness_session_id`, `workspace_root`, `prompt`) and sets
+`OVERHAUST_CURSOR_PROMPT_FILE` plus `OVERHAUST_CURSOR_SESSION_ID` on that
+child only. The prompt is not an environment variable. The hook reads the
+file only when the harness session id matches and `workspace_root` is one of
+stdin `workspace_roots`. On a resolver or seam error it prints `{}`, writes
+a debug record, and logs the error. It does not inject empty context.
+
+The debug record has `fired`, `error`, exact `context_bytes`, ESTIMATED
+`estimated_context_tokens` from `TokenEstimator`, and exact `latency_ms`
+(hook wall time). Retrieval latency stays unavailable.
+
+### Isolation
+
+The only intended difference between conditions is that hook. Neither
+condition may have OverHaust MCP tools. Two strategies:
+
+1. `isolated-home` — per-session temp HOME, no copied credentials, auth from
+   `CURSOR_API_KEY`. Every preflight command (`--version`, `status`,
+   `models`, and `mcp list`) runs with HOME set to one temp directory, so
+   the probe does not write the real `~/.cursor`. `mcp list` runs after that
+   directory contains only a sentinel server. The strategy is usable only
+   when that list completes, shows the sentinel, does not show `overhaust`,
+   `~/.cursor` is byte-identical after restore, and macOS keychain metadata
+   is unchanged. That preflight does not call `mcp disable`. Each of those
+   commands uses `--probe-timeout` (default 120 seconds). Elapsed time is
+   recorded on the preflight output.
+2. `mcp-toggle` — for each session, both conditions the same way,
+   `cursor-agent mcp disable overhaust` with cwd set to that session's fresh
+   temp workspace, then `mcp list` from the same cwd. CLI 2026.09.26 writes
+   the server name to `~/.cursor/projects/<slug>/mcp-disabled.json`, and the
+   slug is derived from `process.cwd()`. Disabling from the user home does
+   not hide OverHaust in the session workspace. The harness diffs
+   `~/.cursor/projects` before and after the command and deletes only slug
+   directories that appeared for that call. It does not modify a slug that
+   already existed. After the session, including on failure or interrupt, it
+   checks that those new directories are gone. Other global MCP servers stay.
+   That is a confounder of this strategy, not of `isolated-home`.
+
+`mcp list` and `mcp disable` start configured MCP servers. Each workspace
+calls each command once. Cleanup does not call them again.
+
+### Account plugins in the isolated temp HOME
+
+Both conditions use the same temp HOME. The only intended difference is the
+OverHaust `sessionStart` hook.
+
+Supported controls, applied in the temp HOME only (never the real
+`~/.cursor`, and the model is not changed):
+
+- `~/.cursor/settings.json` key `plugins` set to `{}`. cursor-agent
+  2026.09.26 loads only entries with `enabled: true` (bundle functions
+  `Uc`/`Wc`; changelog 2026-05-20, local plugins). An empty object enables
+  none of those settings.json plugins.
+- `--plugin-dir` is omitted. `--help` describes it as "Load a local plugin
+  directory". It only adds directories.
+- `--approve-mcps` is omitted (`approve_mcps` stays false). `--help`
+  describes it as "Automatically approve all MCP servers". That flag would
+  approve project `.cursor/mcp.json` servers. It is not a plugin switch.
+
+Those controls do not stop account plugin sync. `cursor-agent plugin --help`
+has only `marketplace add|list|remove|update`. `cli-config.json` has no
+plugin field. `LocalPluginsService.load` skips plugin loading only when
+third-party, first-party, and user-local plugins are all disabled. The
+authenticated profiles in `src/local-agent-profile.ts` (`remote` and
+`local-authenticated`) set `enableMarketplacePlugins` and
+`enableFirstPartyPlugins` true, so that skip does not run. Those flags are
+false only for `local-authless`, which also sets `requiresCursorAuth` and
+`enableCursorBackendServices` false. The harness does not use authless mode.
+Plugin MCP definitions are built with an empty `configPath`, and the approval
+middleware skips `mcp-approvals.json` unless the config path is the project
+`.cursor/mcp.json`. An empty approvals file therefore does not stop plugin
+MCP servers from loading. There is no supported authenticated CLI or config
+switch in cursor-agent 2026.09.26 that prevents account plugins and their
+MCP servers from loading.
+
+The fail-closed check is a name-only scan of the temp HOME. It runs after
+the preflight probe, before session 0, and after every session before that
+HOME is deleted. The session scan is in a `finally`, so it still runs when
+the agent raises, times out, or session assembly raises. It records plugin
+cache directories, enabled settings.json plugins, `mcp.json` server names,
+`mcp-auth.json` registration names, and npx package names. The harness
+sentinel `layer4-home-sentinel` is ignored. OverHaust is not. Token values
+and file bodies are not recorded. Any other name marks the session invalid
+(`unexpected MCP/plugin present: <names>`) and stops the run. A name found
+in the probe writes the report with that `stop_reason` and launches no
+sessions. A clean scan is still stored as `mcp_plugin_scan`.
+
+One npx package is allowlisted by exact name: `typescript-language-server`.
+cursor-agent fetches that language server for the TypeScript fixture. The
+fetch is identical in both conditions and is not an MCP server or plugin.
+The allowlist applies only to the `.npm/_npx` package check. It is not a
+prefix, suffix, substring, or glob, so `typescript-language-server-evil`,
+`@scope/typescript-language-server`, and `typescript` stay findings. The
+same name in plugin cache, settings plugins, `mcp.json`, or `mcp-auth.json`
+is still a finding. A seen allowlisted package is recorded in
+`allowed_packages_seen` on the session scan and the preflight scan. It is
+not removed from the report. Every other package stays fail-closed.
+
+`cursor-agent mcp list` does not show plugin MCP servers. Connection
+evidence the scan can see is an `mcp-auth.json` registration name or an
+`.npm/_npx` package. The harness does not read the process table or sockets.
+A plugin MCP process that exits without one of those files is not visible.
+
+`mcp-toggle` inherits the real HOME, so this seed and scan are not applied
+there.
+
+Preflight (`--preflight`) checks the CLI, auth, whether the model is listed,
+and only the strategy named by `--isolation`. Every preflight command uses a
+throwaway directory as cwd. It does not use the user home or a project
+directory. Before any CLI call it snapshots `cli-config.json`,
+`agent-cli-state.json`, `statsig-cache.json`, `mcp.json`, and the
+`~/.cursor/projects` listing, and it restores those files and deletes slug
+directories created during the probe, including when a probe raises.
+Pre-existing slugs are not modified. After restore, `mcp.json` must be
+byte-identical; that check is in the preflight output. If the isolated-home
+probe's temp HOME is ignored and the CLI writes a slug under the real
+`~/.cursor/projects`, that slug is removed and isolated-home is unusable.
+The mcp-toggle probe disables OverHaust in its own throwaway workspace and
+deletes only the slug that command created. It does not pass `-p`.
+
+If an OverHaust MCP tool is available or called in either condition, that
+session is invalid and the run stops before the next session. The report is
+still written and the Cursor state files are restored.
+
+The same stop applies when macOS login-keychain metadata changes during a
+session. See the keychain limitation below.
+
+### Login keychain (limitation)
+
+`cursor-agent` writes the user's macOS login keychain. The items are account
+`cursor-user` and services `cursor-access-token`, `cursor-refresh-token`, and
+`cursor-api-key`. That keychain is per-user. It does not follow `HOME`. A
+temp HOME can hold `~/.cursor` and `Library/Caches`, and still update the
+real login keychain.
+
+With `CURSOR_API_KEY` set, `cursor-agent mcp list` under a temp HOME spawns
+`/usr/bin/security add-generic-password` and can block for tens of seconds
+before printing the server list. The isolated-home probe timeout is 120
+seconds so that wait can finish. The preflight records the elapsed time.
+
+The `~/.cursor` state guard does not see keychain writes. Around the whole
+preflight and around every session (baseline and OverHaust), the harness
+reads item metadata with `security find-generic-password -a cursor-user -s
+<service>`. It does not pass `-w` or `-g`, and it does not record secret
+values. It keeps presence, creation date, and modification date. An added,
+removed, or modified item is an isolation failure: preflight marks
+isolated-home unusable; in a real run the session is invalid and the run
+stops before the next session. The report is still written, Cursor state is
+restored, and the CLI exits 2.
+
+On non-macOS the keychain check is UNAVAILABLE. It is not recorded as passed.
+
+Every `cursor-agent` child environment drops `CURSOR_AGENT`,
+`CURSOR_CONVERSATION_ID`, and `CURSOR_REQUEST_ID` so an outer agent context
+is not part of the measured session. `CURSOR_API_KEY` is kept when the
+caller set it.
+
+`--model` rewrites `~/.cursor/cli-config.json` keys `model`, `selectedModel`,
+`modelParameters`, `hasChangedDefaultModel`, and `modelSelectionHistory`.
+The run also rewrites `agent-cli-state.json` and `statsig-cache.json`. The
+harness snapshots those files and restores them afterward, including when a
+session fails.
+
+### Telemetry
+
+`cacheReadTokens` is a separate bucket. It is not included in `inputTokens`
+and is not subtracted. Reasoning tokens and a provider total are
+UNAVAILABLE. A sum of exact components is labeled DERIVED and is not stored
+as `agent_total_tokens`. Missing numbers stay null. Files inspected are
+EXACT unique `readToolCall` paths, or UNAVAILABLE when tool events were not
+parsed. They are never inferred from the prompt.
+
+Do not compare Cursor figures to Codex figures.
+
+### Injection check
+
+Hook debug is required for an OverHaust session to be valid. When
+`~/.cursor/chats/<hash>/<session>/store.db` can be scanned, the marker
+`<!-- overhaust-context -->` must be present for OverHaust and absent for
+baseline, and an OverHaust tool catalog entry or tool call marks the session
+invalid. If the store cannot be parsed, verification is `hook-log-only`.
+
+### Validity and means
+
+Invalid sessions (bad snapshot, wrong hooks file, hook error, empty context,
+MCP tool available or called, marker mismatch, overhaust still listed after
+a workspace disable, a pre-existing project slug touched, slug cleanup
+not verified, or an unexpected plugin, MCP server, or MCP connection in the
+isolated temp HOME, including OverHaust) stay in the dataset and are excluded
+from means. An unexpected plugin or MCP name also stops the run. Failed
+outcomes and incorrect answers stay in the dataset and in the primary means.
+Timeouts are recorded. Unavailable figures are not treated as zero.
+
+Provider-side prompt caching was not independently controlled; cached-input usage was recorded and retained as part of the measured session usage.
+
+Reports: `benchmarks/results/layer4-cursor-<UTC stamp>.json` and `.md`.
+Names are never overwritten. This remains an instrumentation record, not a
+product claim.
