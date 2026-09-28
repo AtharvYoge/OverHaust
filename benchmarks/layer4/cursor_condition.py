@@ -118,6 +118,16 @@ PLUGIN_CONNECTION_DETECTION = (
     "The harness does not read the process table or sockets, so a plugin MCP "
     "process that exits without writing mcp-auth.json or an npx package is not visible."
 )
+# Exact npx package name only. Not a prefix, suffix, substring, or glob.
+# Does not apply to plugin cache, settings plugins, mcp.json, or mcp-auth.json.
+NPX_PACKAGE_ALLOWLIST = frozenset({"typescript-language-server"})
+NPX_ALLOWLIST_REASON = (
+    "Allowlist is the exact .npm/_npx package name typescript-language-server. "
+    "cursor-agent fetches that language server for the TypeScript fixture. "
+    "The fetch is identical in both conditions and is not an MCP server or plugin. "
+    "The same name in plugin cache, settings plugins, mcp.json, or mcp-auth.json "
+    "is still a finding. Every other package stays fail-closed."
+)
 _SECRET_KEY = re.compile(
     r"^(?:client_secret|client_id|access_token|refresh_token|id_token|api_key|"
     r"apikey|password|secret|token|authorization|credential|private_key|auth_token)$",
@@ -248,6 +258,7 @@ def scan_isolated_home_plugins(home: Path) -> Dict[str, Any]:
     """
     root = home.resolve()
     names: List[str] = []
+    npx_names: List[str] = []
     files: List[str] = []
     for relative in _PLUGIN_SCAN_ROOTS:
         path = root / relative
@@ -255,12 +266,21 @@ def scan_isolated_home_plugins(home: Path) -> Dict[str, Any]:
         if not path.exists() or path.is_symlink():
             continue
         if path.is_dir():
-            names.extend(_names_under_dir(root, path, relative, files))
+            found = _names_under_dir(root, path, relative, files)
+            if relative == ".npm/_npx":
+                npx_names.extend(found)
+            else:
+                names.extend(found)
         elif path.is_file():
             names.extend(_names_in_file(path, relative))
+    allowed = sorted({name for name in npx_names if name in NPX_PACKAGE_ALLOWLIST})
+    names.extend(name for name in npx_names if name not in NPX_PACKAGE_ALLOWLIST)
     unique = sorted({name for name in names if name and name.lower() not in _HARNESS_MCP_NAMES})
     return {
         "names": unique,
+        "allowed_packages_seen": allowed,
+        "npx_allowlist": sorted(NPX_PACKAGE_ALLOWLIST),
+        "npx_allowlist_reason": NPX_ALLOWLIST_REASON,
         "files_checked": files,
         "clean": not unique,
         "mechanism": PLUGIN_DISABLE_MECHANISM,

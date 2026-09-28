@@ -2657,3 +2657,152 @@ def test_L_existing_isolation_behavior_remains_intact(tmp_path: Path):
         evidence = session["supplemental_telemetry"]["isolation_evidence"]
         assert evidence["strategy"] == "mcp-toggle"
         assert session["valid"] is True
+
+
+def _plant_npx_package(home: Path, package: str) -> None:
+    modules = home / ".npm" / "_npx" / "hash" / "node_modules"
+    if package.startswith("@") and "/" in package:
+        scope, name = package.split("/", 1)
+        dest = modules / scope / name
+    else:
+        dest = modules / package
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "package.json").write_text(
+        json.dumps({"name": package}),
+        encoding="utf-8",
+    )
+
+
+def test_npx_allowlist_typescript_language_server_alone_is_clean_and_recorded(tmp_path: Path):
+    home = tmp_path / "home"
+    home.mkdir()
+    _plant_npx_package(home, "typescript-language-server")
+    scan = scan_isolated_home_plugins(home)
+    assert scan["clean"] is True
+    assert scan["names"] == []
+    assert scan["allowed_packages_seen"] == ["typescript-language-server"]
+    assert scan["npx_allowlist"] == ["typescript-language-server"]
+
+
+def test_npx_allowlist_with_another_package_keeps_only_the_other_name(tmp_path: Path):
+    home = tmp_path / "home"
+    home.mkdir()
+    _plant_npx_package(home, "typescript-language-server")
+    _plant_npx_package(home, "firebase-tools")
+    scan = scan_isolated_home_plugins(home)
+    assert scan["clean"] is False
+    assert scan["names"] == ["firebase-tools"]
+    assert scan["allowed_packages_seen"] == ["typescript-language-server"]
+
+
+def test_npx_allowlist_near_miss_names_are_findings(tmp_path: Path):
+    home = tmp_path / "home"
+    home.mkdir()
+    for package in (
+        "typescript-language-server-evil",
+        "@scope/typescript-language-server",
+        "typescript",
+    ):
+        _plant_npx_package(home, package)
+    scan = scan_isolated_home_plugins(home)
+    assert scan["allowed_packages_seen"] == []
+    assert scan["names"] == [
+        "@scope/typescript-language-server",
+        "typescript",
+        "typescript-language-server-evil",
+    ]
+
+
+def test_npx_allowlist_does_not_apply_outside_npx(tmp_path: Path):
+    home = tmp_path / "home"
+    cursor = home / ".cursor"
+    cache = cursor / "plugins" / "cache" / "cursor-public" / "typescript-language-server" / "1.0.0"
+    cache.mkdir(parents=True)
+    (cursor / "settings.json").write_text(json.dumps({
+        "plugins": {"typescript-language-server": {"enabled": True}},
+    }), encoding="utf-8")
+    (cursor / "mcp.json").write_text(json.dumps({
+        "mcpServers": {"typescript-language-server": {"command": "true"}},
+    }), encoding="utf-8")
+    auth = cursor / "projects" / "ws" / "mcp-auth.json"
+    auth.parent.mkdir(parents=True, exist_ok=True)
+    auth.write_text(json.dumps({
+        "typescript-language-server": {"client_secret": _PLUGIN_SECRET},
+    }), encoding="utf-8")
+    scan = scan_isolated_home_plugins(home)
+    assert scan["allowed_packages_seen"] == []
+    assert "typescript-language-server" in scan["names"]
+    assert "cursor-public/typescript-language-server" in scan["names"]
+    assert _PLUGIN_SECRET not in json.dumps(scan)
+
+
+def test_npx_allowlist_other_package_still_stops_the_run(tmp_path: Path):
+    state = tmp_path / "userhome"
+    fake = FakeCursor()
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        if "-p" in argv:
+            home = Path(env["HOME"])
+            _plant_npx_package(home, "typescript-language-server")
+            _plant_npx_package(home, "firebase-tools")
+        return fake(command, env, cwd, timeout)
+
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        command_runner=runner,
+        state_home=state,
+        conditions=["baseline"],
+        stamp="npx-stop",
+        results_dir=tmp_path / "npx-stop",
+    ))
+    assert report["recorded_session_count"] == 1
+    assert report["stopped_early"] is True
+    assert "unexpected MCP/plugin present:" in report["stop_reason"]
+    assert "firebase-tools" in report["stop_reason"]
+    assert "typescript-language-server" not in report["stop_reason"]
+    scan = report["sessions"][0]["supplemental_telemetry"]["mcp_plugin_scan"]
+    assert scan["names"] == ["firebase-tools"]
+    assert scan["allowed_packages_seen"] == ["typescript-language-server"]
+    assert report["sessions"][0]["valid"] is False
+    assert len([call for call in fake.calls if "-p" in call]) == 1
+
+
+def test_report_shows_the_allowlisted_npx_package(tmp_path: Path):
+    state = tmp_path / "userhome"
+    fake = FakeCursor()
+
+    def runner(command, env, cwd, timeout):
+        argv = [str(part) for part in command]
+        if argv[1:3] == ["mcp", "list"] or "-p" in argv:
+            _plant_npx_package(Path(env["HOME"]), "typescript-language-server")
+        return fake(command, env, cwd, timeout)
+
+    report = run_cursor(_config(
+        tmp_path,
+        fake,
+        command_runner=runner,
+        state_home=state,
+        conditions=["baseline"],
+        stamp="npx-allowed",
+        results_dir=tmp_path / "npx-allowed",
+    ))
+    assert report["stopped_early"] is False
+    assert report["recorded_session_count"] == 5
+    preflight_scan = report["preflight"]["mcp_plugin_scan"]
+    assert preflight_scan["names"] == []
+    assert preflight_scan["allowed_packages_seen"] == ["typescript-language-server"]
+    md = Path(report["_output_paths"]["md"]).read_text(encoding="utf-8")
+    assert "TypeScript fixture" in md
+    assert "not an MCP server or plugin" in md
+    assert "fail-closed" in md
+    for session in report["sessions"]:
+        scan = session["supplemental_telemetry"]["mcp_plugin_scan"]
+        assert scan["names"] == []
+        assert scan["allowed_packages_seen"] == ["typescript-language-server"]
+        assert session["valid"] is True
+        assert (
+            f"`{session['session_id']}`: names `(none)`; "
+            "allowed npx packages `typescript-language-server`"
+        ) in md

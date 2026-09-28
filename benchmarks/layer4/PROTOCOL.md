@@ -334,6 +334,17 @@ and file bodies are not recorded. Any other name marks the session invalid
 in the probe writes the report with that `stop_reason` and launches no
 sessions. A clean scan is still stored as `mcp_plugin_scan`.
 
+One npx package is allowlisted by exact name: `typescript-language-server`.
+cursor-agent fetches that language server for the TypeScript fixture. The
+fetch is identical in both conditions and is not an MCP server or plugin.
+The allowlist applies only to the `.npm/_npx` package check. It is not a
+prefix, suffix, substring, or glob, so `typescript-language-server-evil`,
+`@scope/typescript-language-server`, and `typescript` stay findings. The
+same name in plugin cache, settings plugins, `mcp.json`, or `mcp-auth.json`
+is still a finding. A seen allowlisted package is recorded in
+`allowed_packages_seen` on the session scan and the preflight scan. It is
+not removed from the report. Every other package stays fail-closed.
+
 `cursor-agent mcp list` does not show plugin MCP servers. Connection
 evidence the scan can see is an `mcp-auth.json` registration name or an
 `.npm/_npx` package. The harness does not read the process table or sockets.

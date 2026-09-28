@@ -47,6 +47,7 @@ from benchmarks.layer4.cursor_condition import (
     build_cursor_command,
     build_cursor_env,
     cursor_agent_env,
+    NPX_ALLOWLIST_REASON,
     PLUGIN_INVALID_PREFIX,
     cursor_hook_command,
     plugin_invalid_reason,
@@ -1510,7 +1511,11 @@ def _plugin_scan_lines(sessions: Sequence[Dict[str, Any]]) -> List[str]:
         "HOME is deleted, including when the session fails. Empty `names` means "
         "those paths were checked and no unexpected plugin, MCP server, or "
         "MCP connection was found. OverHaust in the temp HOME is unexpected. "
-        "Only the harness sentinel `layer4-home-sentinel` is ignored.",
+        "Only the harness sentinel `layer4-home-sentinel` is ignored. "
+        "The exact npx package `typescript-language-server` is allowlisted and "
+        "still recorded in `allowed_packages_seen`.",
+        "",
+        NPX_ALLOWLIST_REASON,
         "",
     ]
     for session in sessions:
@@ -1522,10 +1527,13 @@ def _plugin_scan_lines(sessions: Sequence[Dict[str, Any]]) -> List[str]:
         if not isinstance(scan, dict):
             continue
         names = scan.get("names") or []
+        allowed = scan.get("allowed_packages_seen") or []
         shown = ", ".join(names) if names else "(none)"
+        allowed_shown = ", ".join(allowed) if allowed else "(none)"
         checked = ", ".join(scan.get("files_checked") or []) or "(none)"
         lines.append(
-            f"- `{session.get('session_id')}`: names `{shown}`; files checked `{checked}`"
+            f"- `{session.get('session_id')}`: names `{shown}`; "
+            f"allowed npx packages `{allowed_shown}`; files checked `{checked}`"
         )
     lines.append("")
     return lines
@@ -1638,9 +1646,12 @@ def _methodology() -> str:
         "raises or times out, and before the temp HOME is deleted, the harness "
         "scans that HOME for plugin cache entries, MCP server names (including "
         "OverHaust), mcp-auth.json registration names, and npx package fetches. "
-        "Any name makes the session invalid and stops the run. A name found "
-        "in the probe stops the run before session 0 and still writes the "
-        "report. The report records `mcp_plugin_scan` even when no names are found.",
+        "Any name makes the session invalid and stops the run, except the exact "
+        "npx package typescript-language-server, which is recorded in "
+        "`allowed_packages_seen` and is not a finding. "
+        + NPX_ALLOWLIST_REASON + " "
+        "A name found in the probe stops the run before session 0 and still writes "
+        "the report. The report records `mcp_plugin_scan` even when no names are found.",
         "",
         "Injection is checked from the hook debug record (fired, error, exact "
         "context bytes, ESTIMATED TokenEstimator tokens, latency). When "
