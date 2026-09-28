@@ -104,6 +104,29 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--reps",
+        type=int,
+        default=None,
+        help=(
+            "Cursor only. Positive integer that overrides the preset rep count "
+            "(pilot 1, full 2) and is passed to the shared pair planner with "
+            "the same seed. --preset full --reps 3 plans 30 sessions "
+            "(5 tasks x 2 conditions x 3 reps)."
+        ),
+    )
+    parser.add_argument(
+        "--gate-after",
+        default=None,
+        help=(
+            "Cursor only. Comma-separated 0-based session indices. After each "
+            "listed live session, write an INTERIM report under a new name and "
+            "wait until <results>/layer4-cursor-<stamp>.gate contains continue "
+            "or stop. A valid decision is removed so the next gate waits again. "
+            "stop ends the run. There is no timeout. --dry-run validates the "
+            "indices and does not wait or write an interim report."
+        ),
+    )
+    parser.add_argument(
         "--preflight",
         action="store_true",
         help=(
@@ -130,6 +153,10 @@ def _reject_cursor_flags_on_codex(args: argparse.Namespace) -> str | None:
         return "--preflight is only valid with --agent cursor"
     if args.probe_timeout is not None:
         return "--probe-timeout is only valid with --agent cursor"
+    if args.reps is not None:
+        return "--reps is only valid with --agent cursor"
+    if args.gate_after is not None:
+        return "--gate-after is only valid with --agent cursor"
     return None
 
 
@@ -139,6 +166,7 @@ def _main_cursor(args: argparse.Namespace) -> int:
         CursorRunConfig,
         default_cursor_command_runner,
         format_cursor_dry_run,
+        parse_gate_after,
         run_cursor,
         run_cursor_preflight,
     )
@@ -149,6 +177,16 @@ def _main_cursor(args: argparse.Namespace) -> int:
     if probe_timeout_s < 1:
         print("--probe-timeout must be >= 1", file=sys.stderr)
         return 2
+    if args.reps is not None and args.reps < 1:
+        print("--reps must be >= 1", file=sys.stderr)
+        return 2
+    gate_after = None
+    if args.gate_after is not None:
+        try:
+            gate_after = parse_gate_after(args.gate_after)
+        except PreflightError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     if args.preflight:
         import shutil
 
@@ -180,6 +218,8 @@ def _main_cursor(args: argparse.Namespace) -> int:
         preset=args.preset,
         conditions=args.conditions,
         probe_timeout_s=probe_timeout_s,
+        reps=args.reps,
+        gate_after=gate_after,
     )
     try:
         report = run_cursor(config)

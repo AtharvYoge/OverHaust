@@ -54,7 +54,14 @@ from benchmarks.layer4.cursor_runner import (
 )
 from benchmarks.layer4.cursor_store import inspect_session_store
 from benchmarks.layer4.matrix import load_full_tasks, load_pilot_tasks, plan_matrix, preset_reps
-from benchmarks.layer4.runner import Layer4Workspace, ProcessResult, RunConfig, run_pilot
+from benchmarks.layer4.runner import (
+    EXECUTION_ORDER_POLICY,
+    Layer4Workspace,
+    PreflightError,
+    ProcessResult,
+    RunConfig,
+    run_pilot,
+)
 from benchmarks.layer4.schema import Layer4SessionResult
 from benchmarks.repro import capture_repository_snapshot
 from benchmarks.tasks_loader import load_task_set
@@ -1808,3 +1815,318 @@ def _capture(**overrides) -> CursorSessionCapture:
     )
     values.update(overrides)
     return CursorSessionCapture(**values)
+
+
+_DEFAULT_CURSOR_ORDER_POLICY = (
+    EXECUTION_ORDER_POLICY
+    + " Cursor pilot uses all 5 tasks and 1 rep. Cursor full uses "
+    "all 5 tasks and 2 reps. The generator is the shared pair plan."
+)
+
+
+def test_reps_override_plans_thirty_sessions_and_defaults_stay(tmp_path: Path, monkeypatch):
+    explode = lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("launched"))
+    report = run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        preset="full",
+        reps=3,
+        seed=1,
+        dry_run=True,
+        command_runner=explode,
+        stamp="reps-30",
+        results_dir=tmp_path / "reps30",
+        model="gpt-5.5-medium",
+        isolation="isolated-home",
+    ))
+    order = report["planned_execution_order"]
+    assert report["planned_session_count"] == 30
+    assert report["recorded_session_count"] == 0
+    assert report["reps"] == 3
+    assert report["reps_overridden"] is True
+    assert report["preset_reps"] == 2
+    assert sum(1 for row in order if row["condition"] == "baseline") == 15
+    assert sum(1 for row in order if row["condition"] == "overhaust") == 15
+    counts: dict[tuple[str, str], int] = {}
+    for row in order:
+        key = (row["task_id"], row["condition"])
+        counts[key] = counts.get(key, 0) + 1
+    assert set(counts.values()) == {3}
+    expected = plan_matrix(load_full_tasks(), reps=3, seed=1)
+    assert [row["session_id"] for row in order] == [plan.session_id for plan in expected]
+    assert order[0]["task_id"] == "impact_change_generate_kot"
+    assert order[0]["rep"] == 1
+    assert order[0]["condition"] == "baseline"
+    assert order[1]["task_id"] == "impact_change_generate_kot"
+    assert order[1]["rep"] == 1
+    assert order[1]["condition"] == "overhaust"
+    assert report["execution_order_policy"].startswith(_DEFAULT_CURSOR_ORDER_POLICY)
+    assert "This run uses 3 reps (--reps override of the full preset, whose default is 2)." in report["execution_order_policy"]
+    md = Path(report["_output_paths"]["md"]).read_text(encoding="utf-8")
+    assert "This run uses all 5 tasks and 3 reps." in md
+    assert "--reps override" in md
+    assert "full default is 2" in md
+
+    pilot = run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        preset="pilot",
+        dry_run=True,
+        command_runner=explode,
+        stamp="pilot-default",
+        results_dir=tmp_path / "pilot-default",
+    ))
+    full = run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        preset="full",
+        dry_run=True,
+        command_runner=explode,
+        stamp="full-default",
+        results_dir=tmp_path / "full-default",
+    ))
+    assert pilot["planned_session_count"] == 10
+    assert pilot["reps"] == 1
+    assert "reps_overridden" not in pilot
+    assert "gate_after" not in pilot
+    assert full["planned_session_count"] == 20
+    assert full["reps"] == 2
+    assert "reps_overridden" not in full
+    assert "gate_after" not in full
+    assert pilot["execution_order_policy"] == _DEFAULT_CURSOR_ORDER_POLICY
+    assert full["execution_order_policy"] == _DEFAULT_CURSOR_ORDER_POLICY
+    for path in (pilot["_output_paths"]["md"], full["_output_paths"]["md"]):
+        text = Path(path).read_text(encoding="utf-8")
+        assert text.startswith("# Layer 4 Cursor instrumentation run\n")
+        assert "--reps override" not in text
+        assert "INTERIM" not in text
+
+    with pytest.raises(PreflightError, match="--reps must be >= 1"):
+        run_cursor(_config(tmp_path, FakeCursor(), dry_run=True, command_runner=explode, reps=0))
+
+    builder, _root, _snapshot = _workspace(tmp_path)
+    monkeypatch.setattr("benchmarks.layer4.cursor_runner.build_fixture_workspace", builder)
+    cli_results = tmp_path / "cli-reps"
+    code = main([
+        "--agent", "cursor",
+        "--dry-run",
+        "--preset", "full",
+        "--reps", "3",
+        "--seed", "1",
+        "--model", "gpt-5.5-medium",
+        "--isolation", "isolated-home",
+        "--results-dir", str(cli_results),
+        "--cursor-bin", "cursor-agent",
+    ])
+    assert code == 0
+    cli_report = json.loads(next(cli_results.glob("layer4-cursor-*.json")).read_text(encoding="utf-8"))
+    assert cli_report["planned_session_count"] == 30
+    assert cli_report["reps"] == 3
+    assert [row["session_id"] for row in cli_report["planned_execution_order"]] == [
+        plan.session_id for plan in expected
+    ]
+
+
+def test_cli_rejects_reps_and_gate_for_codex(tmp_path: Path, capsys):
+    code = main(["--reps", "3", "--dry-run", "--results-dir", str(tmp_path / "codex-reps")])
+    assert code == 2
+    assert "--reps is only valid with --agent cursor" in capsys.readouterr().err
+    code = main(["--gate-after", "0,1", "--dry-run", "--results-dir", str(tmp_path / "codex-gate")])
+    assert code == 2
+    assert "--gate-after is only valid with --agent cursor" in capsys.readouterr().err
+    code = main(["--agent", "cursor", "--reps", "0", "--dry-run"])
+    assert code == 2
+    assert "--reps must be >= 1" in capsys.readouterr().err
+    code = main(["--agent", "cursor", "--gate-after", "nope", "--dry-run"])
+    assert code == 2
+    assert "not an integer" in capsys.readouterr().err
+    code = main(["--agent", "cursor", "--gate-after", "0,0", "--dry-run", "--results-dir", str(tmp_path / "dup")])
+    assert code == 2
+    assert "repeated" in capsys.readouterr().err
+
+
+def test_gate_continue_stop_interim_and_no_agent_while_waiting(tmp_path: Path, capsys):
+    plain_security = FakeSecurity()
+    plain = run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        conditions=["baseline"],
+        stamp="gate-plain",
+        results_dir=tmp_path / "plain",
+        platform="darwin",
+        security_runner=plain_security,
+    ))
+    assert plain["recorded_session_count"] == 5
+    assert plain_security.argvs
+
+    results = tmp_path / "gate-go"
+    stamp = "gate-go"
+    gate = results / f"layer4-cursor-{stamp}.gate"
+    running = {"n": 0}
+    security = FakeSecurity()
+    waits = {"n": 0, "sec": None}
+
+    def runner(command, env, cwd, timeout):
+        running["n"] += 1
+        try:
+            return FakeCursor()(command, env, cwd, timeout)
+        finally:
+            running["n"] -= 1
+
+    def sleeper(_delay):
+        assert running["n"] == 0
+        waits["n"] += 1
+        if waits["n"] == 1:
+            waits["sec"] = len(security.argvs)
+            gate.write_text("hold\n", encoding="utf-8")
+            return
+        assert len(security.argvs) == waits["sec"]
+        gate.write_text("continue\n", encoding="utf-8")
+
+    continued = run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        conditions=["baseline"],
+        stamp=stamp,
+        results_dir=results,
+        platform="darwin",
+        security_runner=security,
+        command_runner=runner,
+        gate_after=[0],
+        gate_sleeper=sleeper,
+    ))
+    assert continued["recorded_session_count"] == 5
+    assert continued["stopped_early"] is False
+    assert continued["gate_after"] == [0]
+    assert [event["decision"] for event in continued["gate_events"]] == ["continue"]
+    assert continued["gate_events"][0]["index"] == 0
+    assert continued["gate_events"][0]["time"]
+    assert waits["n"] >= 2
+    assert len(security.argvs) == len(plain_security.argvs)
+    assert all("-w" not in argv and "-g" not in argv and "--password" not in argv for argv in security.argvs)
+    assert "Gate file:" in capsys.readouterr().out
+    interim = Path(continued["gate_events"][0]["interim_json"])
+    interim_md = Path(continued["gate_events"][0]["interim_md"])
+    assert interim.is_file() and interim_md.is_file()
+    assert interim.resolve() != Path(continued["_output_paths"]["json"]).resolve()
+    body = json.loads(interim.read_text(encoding="utf-8"))
+    assert body["report_status"] == "INTERIM"
+    assert body["interim"] is True
+    assert body["interim_after_session"] == 0
+    assert body["recorded_session_count"] == 1
+    assert interim_md.read_text(encoding="utf-8").startswith(
+        "# Layer 4 Cursor instrumentation run (INTERIM)\n"
+    )
+    final_md = Path(continued["_output_paths"]["md"]).read_text(encoding="utf-8")
+    assert final_md.startswith("# Layer 4 Cursor instrumentation run\n")
+    assert "Gate after session 0 at " in final_md
+    assert ": continue" in final_md
+
+    stop_results = tmp_path / "gate-stop"
+    stop_stamp = "gate-stop"
+    planted = stop_results / f"layer4-cursor-{stop_stamp}-interim-after-0.json"
+    planted_md = stop_results / f"layer4-cursor-{stop_stamp}-interim-after-0.md"
+    planted.parent.mkdir(parents=True)
+    planted.write_text("keep\n", encoding="utf-8")
+    planted_md.write_text("keep\n", encoding="utf-8")
+    stop_gate = stop_results / f"layer4-cursor-{stop_stamp}.gate"
+    script = iter(("continue", "stop"))
+    phase = {"n": 0}
+
+    def stop_sleeper(_delay):
+        assert running["n"] == 0
+        phase["n"] += 1
+        if phase["n"] % 2 == 1:
+            stop_gate.write_text("hold\n", encoding="utf-8")
+        else:
+            stop_gate.write_text(next(script) + "\n", encoding="utf-8")
+
+    stopped = run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        conditions=["baseline"],
+        stamp=stop_stamp,
+        results_dir=stop_results,
+        command_runner=runner,
+        gate_after=[0, 1],
+        gate_sleeper=stop_sleeper,
+    ))
+    assert stopped["stopped_early"] is True
+    assert stopped["stop_reason"] == "gate declined after session 1"
+    assert stopped["recorded_session_count"] == 2
+    assert stopped["dropped_session_count"] == 3
+    assert [event["decision"] for event in stopped["gate_events"]] == ["continue", "stop"]
+    assert planted.read_text(encoding="utf-8") == "keep\n"
+    assert planted_md.read_text(encoding="utf-8") == "keep\n"
+    written = [Path(event["interim_json"]) for event in stopped["gate_events"]]
+    assert all(path.is_file() for path in written)
+    assert planted.resolve() not in {path.resolve() for path in written}
+    assert json.loads(written[0].read_text(encoding="utf-8"))["report_status"] == "INTERIM"
+    assert json.loads(written[1].read_text(encoding="utf-8"))["recorded_session_count"] == 2
+
+    with pytest.raises(PreflightError, match="outside 0..9"):
+        run_cursor(_config(
+            tmp_path,
+            FakeCursor(),
+            dry_run=True,
+            command_runner=explode_gate,
+            gate_after=[30],
+            stamp="gate-range",
+            results_dir=tmp_path / "gate-range",
+        ))
+    with pytest.raises(PreflightError, match="outside 0..9"):
+        run_cursor(_config(
+            tmp_path,
+            FakeCursor(),
+            dry_run=True,
+            command_runner=explode_gate,
+            gate_after=[-1],
+        ))
+
+    def waited(_path):
+        raise AssertionError("dry-run waited at the gate")
+
+    dry = run_cursor(_config(
+        tmp_path,
+        FakeCursor(),
+        preset="full",
+        reps=3,
+        seed=1,
+        dry_run=True,
+        command_runner=explode_gate,
+        gate_after=[0, 1],
+        gate_wait=waited,
+        stamp="gate-dry",
+        results_dir=tmp_path / "gate-dry",
+    ))
+    assert dry["planned_session_count"] == 30
+    assert dry["gate_events"] == []
+    assert dry["gate_after"] == [0, 1]
+    assert "dry-run does not wait" in dry["gate_note"]
+    assert list((tmp_path / "gate-dry").glob("*interim*")) == []
+    dry_md = Path(dry["_output_paths"]["md"]).read_text(encoding="utf-8")
+    assert "dry-run does not wait at the gate or write an interim report" in dry_md
+
+
+def explode_gate(*_args, **_kwargs):
+    raise AssertionError("launched")
+
+
+def test_keyboard_interrupt_writes_a_partial_report(tmp_path: Path):
+    results = tmp_path / "kbd"
+    with pytest.raises(KeyboardInterrupt):
+        run_cursor(_config(
+            tmp_path,
+            FakeCursor(model_failure="interrupt"),
+            conditions=["baseline"],
+            stamp="kbd",
+            results_dir=results,
+        ))
+    written = list(results.glob("layer4-cursor-kbd.json"))
+    assert len(written) == 1
+    report = json.loads(written[0].read_text(encoding="utf-8"))
+    assert report["stopped_early"] is True
+    assert report["stop_reason"] == "interrupted"
+    assert report["recorded_session_count"] == 0
+    md = written[0].with_suffix(".md").read_text(encoding="utf-8")
+    assert "interrupted" in md

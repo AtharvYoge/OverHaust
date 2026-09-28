@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -160,6 +161,12 @@ class CursorRunConfig:
     probe_timeout_s: int = ISOLATED_HOME_PROBE_TIMEOUT_S
     security_runner: Optional[Callable[..., ProcessResult]] = None
     platform: Optional[str] = None
+    # None keeps the preset rep count. A positive int is a --reps override.
+    reps: Optional[int] = None
+    # None means no gate. Live runs wait; dry-run validates and does not wait.
+    gate_after: Optional[Sequence[int]] = None
+    gate_wait: Optional[Callable[[Path], str]] = None
+    gate_sleeper: Optional[Callable[[float], None]] = None
 
 
 def cursor_reps(preset: str) -> int:
@@ -168,6 +175,99 @@ def cursor_reps(preset: str) -> int:
     if preset == FULL_NAME:
         return CURSOR_FULL_REPS
     raise ValueError(f"unknown preset: {preset}")
+
+
+_DEFAULT_EXECUTION_ORDER_POLICY = (
+    EXECUTION_ORDER_POLICY
+    + " Cursor pilot uses all 5 tasks and 1 rep. Cursor full uses "
+    "all 5 tasks and 2 reps. The generator is the shared pair plan."
+)
+
+_GATE_DECISIONS = frozenset({"continue", "stop"})
+_GATE_DRY_RUN_NOTE = (
+    "dry-run does not wait at the gate or write an interim report"
+)
+
+
+def resolve_cursor_reps(preset: str, reps: Optional[int]) -> Tuple[int, bool]:
+    """Preset reps, unless ``reps`` was passed. The second value means overridden."""
+    if reps is None:
+        return cursor_reps(preset), False
+    if isinstance(reps, bool) or not isinstance(reps, int) or reps < 1:
+        raise PreflightError("--reps must be >= 1")
+    return reps, True
+
+
+def parse_gate_after(text: str) -> List[int]:
+    """Comma-separated 0-based session indices. Range is checked once the plan exists."""
+    parts = [part.strip() for part in str(text).split(",")]
+    if not parts or any(part == "" for part in parts):
+        raise PreflightError("--gate-after needs at least one 0-based session index")
+    indices: List[int] = []
+    for part in parts:
+        try:
+            indices.append(int(part))
+        except ValueError as exc:
+            raise PreflightError(f"--gate-after index {part!r} is not an integer") from exc
+    _reject_duplicate_gates(indices)
+    return indices
+
+
+def _reject_duplicate_gates(indices: Sequence[int]) -> None:
+    seen = set()
+    for index in indices:
+        if index in seen:
+            raise PreflightError(f"--gate-after index {index} is repeated")
+        seen.add(index)
+
+
+def validate_gate_after(indices: Optional[Sequence[int]], planned: int) -> List[int]:
+    if indices is None:
+        return []
+    values = [int(index) for index in indices]
+    _reject_duplicate_gates(values)
+    if not values:
+        raise PreflightError("--gate-after needs at least one 0-based session index")
+    if planned < 1:
+        raise PreflightError("--gate-after has no sessions to wait after")
+    last = planned - 1
+    for index in values:
+        if index < 0 or index > last:
+            raise PreflightError(f"--gate-after index {index} is outside 0..{last}")
+    return values
+
+
+def _execution_order_policy(preset: str, reps: int, overridden: bool) -> str:
+    if not overridden:
+        return _DEFAULT_EXECUTION_ORDER_POLICY
+    noun = "rep" if reps == 1 else "reps"
+    return (
+        _DEFAULT_EXECUTION_ORDER_POLICY
+        + f" This run uses {reps} {noun} "
+        + f"(--reps override of the {preset} preset, whose default is {cursor_reps(preset)})."
+    )
+
+
+def gate_file_path(results_dir: Path, stamp: str) -> Path:
+    return results_dir / f"layer4-cursor-{stamp}.gate"
+
+
+def poll_gate_file(path: Path, sleeper: Optional[Callable[[float], None]] = None) -> str:
+    """Block until ``path`` contains continue or stop. There is no timeout."""
+    pause = sleeper or time.sleep
+    print(f"Gate file: {path}", flush=True)
+    print(
+        "Write continue or stop on its own, then save. "
+        "The run waits with no cursor-agent process. It does not time out.",
+        flush=True,
+    )
+    while True:
+        if path.is_file():
+            decision = path.read_text(encoding="utf-8").strip().lower()
+            if decision in _GATE_DECISIONS:
+                path.unlink()
+                return decision
+        pause(0.2)
 
 
 def _terminate_process_group(proc: subprocess.Popen) -> None:
@@ -1055,8 +1155,16 @@ def _context_metrics(sessions: Sequence[Layer4SessionResult]) -> Dict[str, Any]:
 
 def _markdown(report: Dict[str, Any]) -> str:
     lines = [
-        "# Layer 4 Cursor instrumentation run",
+        "# Layer 4 Cursor instrumentation run" + (" (INTERIM)" if report.get("interim") else ""),
         "",
+    ]
+    if report.get("interim"):
+        lines.extend([
+            "INTERIM. This is not the final run report. "
+            f"It contains sessions completed through index {report.get('interim_after_session')}.",
+            "",
+        ])
+    lines.extend([
         report["claim_policy"],
         "",
         PROMPT_CACHE_POLICY,
@@ -1072,7 +1180,7 @@ def _markdown(report: Dict[str, Any]) -> str:
         "",
         "| Field | Label |",
         "|-------|-------|",
-    ]
+    ])
     for item in report.get("telemetry_catalog") or []:
         lines.append(f"| `{item['field']}` | {item['label']} |")
     lines.extend([
@@ -1091,6 +1199,23 @@ def _markdown(report: Dict[str, Any]) -> str:
         f"- Sessions dropped: {report.get('dropped_session_count')}",
         "",
     ])
+    if report.get("reps_overridden"):
+        lines.append(
+            f"- Reps: `{report.get('reps')}` (--reps override; "
+            f"{report.get('preset')} default is {report.get('preset_reps')}). "
+            f"This run uses all 5 tasks and {report.get('reps')} reps."
+        )
+        lines.append("")
+    if report.get("gate_events"):
+        for event in report["gate_events"]:
+            lines.append(
+                f"- Gate after session {event.get('index')} at {event.get('time')}: "
+                f"{event.get('decision')}"
+            )
+        lines.append("")
+    elif report.get("gate_note"):
+        lines.append(f"- {report['gate_note']}")
+        lines.append("")
     if report.get("stopped_early"):
         lines.append(
             f"- Stopped early at `{report.get('stopped_at_session')}`: "
@@ -1429,12 +1554,17 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
     model = config.model or CURSOR_DEFAULT_MODEL
     config.model = model
     tasks = load_full_tasks()
-    reps = cursor_reps(config.preset)
+    reps, reps_overridden = resolve_cursor_reps(config.preset, config.reps)
     try:
         selected = normalize_conditions(config.conditions)
     except ValueError as exc:
         raise PreflightError(str(exc)) from exc
     plans = plan_matrix(tasks, seed=config.seed, reps=reps, conditions=selected)
+    gate_indices = (
+        validate_gate_after(config.gate_after, len(plans))
+        if config.gate_after is not None
+        else []
+    )
     by_id = {task.task_id: task for task in tasks}
     env = dict(config.env if config.env is not None else os.environ)
     repo_root = config.repo_root or Path(__file__).resolve().parents[2]
@@ -1457,87 +1587,219 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
         stop_reason: Optional[str] = None
         reserved = allocate_cursor_result_paths(results_dir, config.stamp)
         used_stamp = str(reserved["stamp"])
+        gate_path = gate_file_path(results_dir, used_stamp)
+        gate_events: List[Dict[str, Any]] = []
+        interrupted = False
+        gate_set = set(gate_indices)
 
-        if not config.dry_run:
-            if not binary:
-                raise PreflightError(
-                    "cursor-agent is not on PATH. Install it or pass --cursor-bin. "
-                    "The run does not start without it."
-                )
-            preflight = run_cursor_preflight(
-                binary=binary,
-                env=env,
-                isolation=config.isolation,
-                model=model,
-                state_home=state_home,
-                runner=runner,
-                probe_timeout_s=config.probe_timeout_s,
-                security_runner=config.security_runner,
-                platform=config.platform,
-            )
-            if not preflight.get("selected_usable"):
-                raise PreflightError(
-                    "Cursor preflight failed. No model session was started. "
-                    + json.dumps(preflight)
-                )
-            if probe is None:
-                probe = CursorProbe(
-                    agent="cursor",
-                    version=preflight.get("version"),
-                    version_source=str(preflight.get("version_source") or "unavailable"),
-                    binary=binary,
-                    warning=None,
-                )
-            guard = CursorStateGuard(state_home)
-            guard.snapshot()
-            run_dir = Path(tempfile.mkdtemp(prefix="layer4-cursor-"))
-            try:
-                for plan in plans:
-                    try:
-                        session = _execute_session(
-                            plan,
-                            by_id[plan.task_id],
-                            workspace,
-                            config,
-                            probe=probe,
-                            binary=binary,
-                            env=env,
-                            run_dir=run_dir,
-                            runner=runner,
-                            hook_command=hook_command,
-                            state_home=state_home,
-                            commit=commit,
-                        )
-                    except Exception as exc:
-                        session = error_session(
-                            plan,
-                            snapshot_hash=workspace.snapshot_hash,
-                            probe=probe,
-                            message=f"{type(exc).__name__}: {exc}",
-                            started_at=_now(),
-                            finished_at=_now(),
-                            model_requested=model,
-                            isolation=config.isolation,
-                        )
-                    sessions.append(session)
-                    reason = _stop_reason(session)
-                    if reason:
-                        stopped_at = session.session_id
-                        stop_reason = reason
-                        break
-                _persist_raw(sessions, results_dir, used_stamp)
-            finally:
-                shutil.rmtree(run_dir, ignore_errors=True)
-                state_restore = guard.restore()
-                mcp_cleanup = _mcp_cleanup_report(sessions, config.isolation)
-        else:
-            probe = probe or CursorProbe(
+        def assemble(*, interim: bool = False, interim_after: Optional[int] = None) -> Dict[str, Any]:
+            current = probe or CursorProbe(
                 agent="cursor",
                 version=None,
                 version_source="unavailable",
                 binary=binary or None,
-                warning="dry run did not probe cursor-agent",
+                warning=None,
             )
+            cache = cache_analysis(sessions)
+            cache["note"] = CURSOR_CACHE_NOTE
+            planned = [_planned_entry(plan, index) for index, plan in enumerate(plans)]
+            actual = [_order_entry(session, index) for index, session in enumerate(sessions)]
+            for entry, session in zip(actual, sessions):
+                entry["integration_mode"] = session.integration_path
+            built: Dict[str, Any] = {
+                "schema_version": CURSOR_RUN_SCHEMA_VERSION,
+                "protocol_version": CURSOR_PROTOCOL_VERSION,
+                "session_schema_version": SCHEMA_VERSION,
+                "benchmark_version": BENCHMARK_VERSION,
+                "layer": 4,
+                "preset": config.preset,
+                "mode": _run_mode(config),
+                "instrumentation_only": True,
+                "claim_policy": CURSOR_CLAIM_POLICY,
+                "cache_control_note": PROMPT_CACHE_POLICY,
+                "methodology": _methodology(),
+                "prompt_file_policy": PROMPT_FILE_POLICY,
+                "means_policy": MEANS_POLICY,
+                "telemetry_catalog": [dict(item) for item in TELEMETRY_CATALOG],
+                "generated_at": _now(),
+                "seed": config.seed,
+                "execution_order_policy": _execution_order_policy(
+                    config.preset, reps, reps_overridden
+                ),
+                "agent": "cursor",
+                "agent_version": current.version,
+                "agent_version_source": current.version_source,
+                "agent_version_warning": current.warning,
+                "model_requested": model,
+                "model_pinned": True,
+                "isolation": config.isolation,
+                "integration_mode": "cursor_session_start_hook",
+                "permissions": dict(CURSOR_PERMISSIONS),
+                "snapshot_hash": workspace.snapshot_hash,
+                "repo_size": workspace.repo_size,
+                "project_id": workspace.project_id,
+                "repository": str(workspace.root),
+                "overhaust_commit": commit,
+                "fixture_commit": None,
+                "fixture_commit_kind": "unavailable",
+                "task_ids": [task.task_id for task in tasks],
+                "reps": reps,
+                "conditions": list(selected),
+                "planned_session_count": len(plans),
+                "recorded_session_count": len(sessions),
+                "dropped_session_count": 0 if config.dry_run else len(plans) - len(sessions),
+                "planned_execution_order": planned,
+                "actual_execution_order": actual,
+                "plans": [plan.to_dict() for plan in plans],
+                "sessions": [session.to_dict() for session in sessions],
+                "cache_analysis": cache,
+                "agent_behavior": agent_behavior(sessions),
+                "files_inspected_analysis": _files_inspected_analysis(sessions),
+                "correctness": _correctness_summary(sessions),
+                "context_metrics": _context_metrics(sessions),
+                "preflight": preflight,
+                "state_restore": state_restore,
+                "mcp_cleanup": mcp_cleanup,
+                "stopped_early": True if interrupted else stopped_at is not None,
+                "stopped_at_session": stopped_at,
+                "stop_reason": (
+                    "interrupted"
+                    if interrupted
+                    else (stop_reason if stopped_at is not None else None)
+                ),
+                "output_dir": str(results_dir),
+                "token_accounting_note": CURSOR_TOKEN_ACCOUNTING,
+                "comparability": (
+                    "Do not compare Cursor token figures to Codex token figures. "
+                    "cacheReadTokens is not included in inputTokens."
+                ),
+            }
+            if len(selected) == 1:
+                built["single_condition"] = selected[0]
+            if reps_overridden:
+                built["reps_overridden"] = True
+                built["preset_reps"] = cursor_reps(config.preset)
+            if config.gate_after is not None:
+                built["gate_after"] = list(gate_indices)
+                built["gate_events"] = [dict(item) for item in gate_events]
+                if config.dry_run:
+                    built["gate_note"] = _GATE_DRY_RUN_NOTE
+            if interim:
+                built["interim"] = True
+                built["report_status"] = "INTERIM"
+                built["interim_after_session"] = interim_after
+            return built
+
+        try:
+            if not config.dry_run:
+                if not binary:
+                    raise PreflightError(
+                        "cursor-agent is not on PATH. Install it or pass --cursor-bin. "
+                        "The run does not start without it."
+                    )
+                preflight = run_cursor_preflight(
+                    binary=binary,
+                    env=env,
+                    isolation=config.isolation,
+                    model=model,
+                    state_home=state_home,
+                    runner=runner,
+                    probe_timeout_s=config.probe_timeout_s,
+                    security_runner=config.security_runner,
+                    platform=config.platform,
+                )
+                if not preflight.get("selected_usable"):
+                    raise PreflightError(
+                        "Cursor preflight failed. No model session was started. "
+                        + json.dumps(preflight)
+                    )
+                if probe is None:
+                    probe = CursorProbe(
+                        agent="cursor",
+                        version=preflight.get("version"),
+                        version_source=str(preflight.get("version_source") or "unavailable"),
+                        binary=binary,
+                        warning=None,
+                    )
+                guard = CursorStateGuard(state_home)
+                guard.snapshot()
+                run_dir = Path(tempfile.mkdtemp(prefix="layer4-cursor-"))
+                try:
+                    for index, plan in enumerate(plans):
+                        try:
+                            session = _execute_session(
+                                plan,
+                                by_id[plan.task_id],
+                                workspace,
+                                config,
+                                probe=probe,
+                                binary=binary,
+                                env=env,
+                                run_dir=run_dir,
+                                runner=runner,
+                                hook_command=hook_command,
+                                state_home=state_home,
+                                commit=commit,
+                            )
+                        except Exception as exc:
+                            session = error_session(
+                                plan,
+                                snapshot_hash=workspace.snapshot_hash,
+                                probe=probe,
+                                message=f"{type(exc).__name__}: {exc}",
+                                started_at=_now(),
+                                finished_at=_now(),
+                                model_requested=model,
+                                isolation=config.isolation,
+                            )
+                        sessions.append(session)
+                        reason = _stop_reason(session)
+                        if reason:
+                            stopped_at = session.session_id
+                            stop_reason = reason
+                            break
+                        if index in gate_set:
+                            interim_paths = write_cursor_report(
+                                assemble(interim=True, interim_after=index),
+                                results_dir,
+                                stamp=f"{used_stamp}-interim-after-{index}",
+                            )
+                            if config.gate_wait is not None:
+                                decision = str(config.gate_wait(gate_path)).strip().lower()
+                            else:
+                                decision = poll_gate_file(gate_path, config.gate_sleeper)
+                            if decision not in _GATE_DECISIONS:
+                                raise PreflightError(
+                                    f"Gate decision {decision!r} is not continue or stop"
+                                )
+                            gate_events.append({
+                                "index": index,
+                                "time": _now(),
+                                "decision": decision,
+                                "interim_json": interim_paths["json"],
+                                "interim_md": interim_paths["md"],
+                                "gate_file": str(gate_path),
+                            })
+                            if decision == "stop":
+                                stopped_at = session.session_id
+                                stop_reason = f"gate declined after session {index}"
+                                break
+                    _persist_raw(sessions, results_dir, used_stamp)
+                finally:
+                    shutil.rmtree(run_dir, ignore_errors=True)
+                    state_restore = guard.restore()
+                    mcp_cleanup = _mcp_cleanup_report(sessions, config.isolation)
+            else:
+                probe = probe or CursorProbe(
+                    agent="cursor",
+                    version=None,
+                    version_source="unavailable",
+                    binary=binary or None,
+                    warning="dry run did not probe cursor-agent",
+                )
+        except KeyboardInterrupt:
+            interrupted = True
+            stop_reason = "interrupted"
 
         if probe is None:
             probe = CursorProbe(
@@ -1548,81 +1810,7 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                 warning=None,
             )
 
-        cache = cache_analysis(sessions)
-        cache["note"] = CURSOR_CACHE_NOTE
-        planned = [_planned_entry(plan, index) for index, plan in enumerate(plans)]
-        actual = [_order_entry(session, index) for index, session in enumerate(sessions)]
-        for entry, session in zip(actual, sessions):
-            entry["integration_mode"] = session.integration_path
-        output_dir = str(results_dir)
-        report: Dict[str, Any] = {
-            "schema_version": CURSOR_RUN_SCHEMA_VERSION,
-            "protocol_version": CURSOR_PROTOCOL_VERSION,
-            "session_schema_version": SCHEMA_VERSION,
-            "benchmark_version": BENCHMARK_VERSION,
-            "layer": 4,
-            "preset": config.preset,
-            "mode": _run_mode(config),
-            "instrumentation_only": True,
-            "claim_policy": CURSOR_CLAIM_POLICY,
-            "cache_control_note": PROMPT_CACHE_POLICY,
-            "methodology": _methodology(),
-            "prompt_file_policy": PROMPT_FILE_POLICY,
-            "means_policy": MEANS_POLICY,
-            "telemetry_catalog": [dict(item) for item in TELEMETRY_CATALOG],
-            "generated_at": _now(),
-            "seed": config.seed,
-            "execution_order_policy": (
-                EXECUTION_ORDER_POLICY
-                + " Cursor pilot uses all 5 tasks and 1 rep. Cursor full uses "
-                "all 5 tasks and 2 reps. The generator is the shared pair plan."
-            ),
-            "agent": "cursor",
-            "agent_version": probe.version,
-            "agent_version_source": probe.version_source,
-            "agent_version_warning": probe.warning,
-            "model_requested": model,
-            "model_pinned": True,
-            "isolation": config.isolation,
-            "integration_mode": "cursor_session_start_hook",
-            "permissions": dict(CURSOR_PERMISSIONS),
-            "snapshot_hash": workspace.snapshot_hash,
-            "repo_size": workspace.repo_size,
-            "project_id": workspace.project_id,
-            "repository": str(workspace.root),
-            "overhaust_commit": commit,
-            "fixture_commit": None,
-            "fixture_commit_kind": "unavailable",
-            "task_ids": [task.task_id for task in tasks],
-            "reps": reps,
-            "conditions": list(selected),
-            "planned_session_count": len(plans),
-            "recorded_session_count": len(sessions),
-            "dropped_session_count": 0 if config.dry_run else len(plans) - len(sessions),
-            "planned_execution_order": planned,
-            "actual_execution_order": actual,
-            "plans": [plan.to_dict() for plan in plans],
-            "sessions": [session.to_dict() for session in sessions],
-            "cache_analysis": cache,
-            "agent_behavior": agent_behavior(sessions),
-            "files_inspected_analysis": _files_inspected_analysis(sessions),
-            "correctness": _correctness_summary(sessions),
-            "context_metrics": _context_metrics(sessions),
-            "preflight": preflight,
-            "state_restore": state_restore,
-            "mcp_cleanup": mcp_cleanup,
-            "stopped_early": stopped_at is not None,
-            "stopped_at_session": stopped_at,
-            "stop_reason": stop_reason if stopped_at is not None else None,
-            "output_dir": output_dir,
-            "token_accounting_note": CURSOR_TOKEN_ACCOUNTING,
-            "comparability": (
-                "Do not compare Cursor token figures to Codex token figures. "
-                "cacheReadTokens is not included in inputTokens."
-            ),
-        }
-        if len(selected) == 1:
-            report["single_condition"] = selected[0]
+        report = assemble()
         if config.dry_run:
             report["dry_run_note"] = "No cursor-agent process was started."
             report["dry_run_text"] = format_cursor_dry_run(report)
@@ -1631,6 +1819,8 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
         report["output_dir"] = str(results_dir)
         if config.dry_run:
             report["dry_run_text"] = format_cursor_dry_run(report)
+        if interrupted:
+            raise KeyboardInterrupt()
         return report
     finally:
         workspace.close()
