@@ -258,6 +258,40 @@ The debug record has `fired`, `error`, exact `context_bytes`, ESTIMATED
 `estimated_context_tokens` from `TokenEstimator`, and exact `latency_ms`
 (hook wall time). Retrieval latency stays unavailable.
 
+### Experimental answer-format instruction (`afi-v1`, opt-in)
+
+`--answer-format-instruction` defaults to off. Off, the condition table above
+is the run: baseline has no hook, OverHaust uses
+`overhaust_cursor_session_start_hook.py`, and result files stay
+`layer4-cursor-<stamp>`. The only accepted value is `afi-v1`.
+
+`afi-v1` delivers one instruction to both conditions through the same
+`sessionStart` `additional_context` channel. A workspace `.cursor/rules`
+file is not used, because loading rules in headless `cursor-agent` is
+unverified and this harness does not start a model to probe it.
+
+The instruction text, with no trailing newline, is:
+
+`Answer using precise repository-relative file paths and symbol names when identifying relevant code.`
+
+The instruction block is that sentence plus one newline. The separator is
+three hyphens plus one newline (`---\n`). Baseline `additional_context` is
+the instruction sentence only (`cursor_afi_baseline_hook.py`). OverHaust
+`additional_context` is the instruction block, the separator, then the
+unchanged payload from `invoke_context_request`
+(`cursor_afi_overhaust_hook.py`). `instruction_bytes` is the UTF-8 length of
+the sentence in both conditions. OverHaust context bytes and estimated
+tokens count only the payload after the separator.
+
+In this variant the baseline runs a hook. With the flag omitted, it runs
+none. Cursor's own system prompt, and its order relative to
+`additional_context`, are not visible to the harness.
+
+Result files use the prefix `layer4-cursor-afi-v1-` and include
+`variant` plus the instruction text. `--task` (repeatable, Cursor only)
+keeps a subset of tasks in full task-list order and then uses the same pair
+planner. It does not change that planner.
+
 ### Isolation
 
 The only intended difference between conditions is that hook. Neither

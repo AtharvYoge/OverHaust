@@ -18,6 +18,11 @@ from typing import Any, Dict, List, Optional
 from benchmarks.evaluate import evaluate_answer
 from benchmarks.layer4 import SCHEMA_VERSION
 from benchmarks.layer4.condition import PROMPT_CACHE_POLICY
+from benchmarks.layer4.cursor_afi import (
+    afi_invalid_reasons,
+    afi_session_fields,
+    is_afi,
+)
 from benchmarks.layer4.cursor_condition import (
     CURSOR_PERMISSIONS,
     INTEGRATION_HOOK,
@@ -112,6 +117,9 @@ class CursorSessionCapture:
     overhaust_commit: Optional[str] = None
     prompt_file_written: bool = False
     isolation_evidence: Dict[str, Any] = field(default_factory=dict)
+    variant: Optional[str] = None
+    afi_additional_context: Optional[str] = None
+    afi_context_path: Optional[str] = None
 
 
 class CursorAdapter:
@@ -321,10 +329,29 @@ def session_from_capture(
         if capture.store.parseable and capture.store.marker_present is False:
             invalid.append("overhaust_marker_missing_from_store")
     elif capture.condition == "baseline":
-        if hook_reports:
-            invalid.append("baseline_hook_contamination")
-        if capture.store.parseable and capture.store.marker_present:
-            invalid.append("baseline_context_marker_in_store")
+        if is_afi(capture.variant):
+            invalid.extend(afi_invalid_reasons(
+                condition="baseline",
+                hook_reports=hook_reports,
+                hook_last=hook_last,
+                additional_context=capture.afi_additional_context,
+                store_parseable=capture.store.parseable,
+                store_marker_present=capture.store.marker_present,
+            ))
+        else:
+            if hook_reports:
+                invalid.append("baseline_hook_contamination")
+            if capture.store.parseable and capture.store.marker_present:
+                invalid.append("baseline_context_marker_in_store")
+    if is_afi(capture.variant) and capture.condition == "overhaust":
+        invalid.extend(afi_invalid_reasons(
+            condition="overhaust",
+            hook_reports=hook_reports,
+            hook_last=hook_last,
+            additional_context=capture.afi_additional_context,
+            store_parseable=capture.store.parseable,
+            store_marker_present=capture.store.marker_present,
+        ))
     if obs.overhaust_mcp_calls:
         invalid.append("overhaust_mcp_tool_called")
     if capture.store.parseable and capture.store.overhaust_tools:
@@ -443,6 +470,14 @@ def session_from_capture(
     plugin_scan = (capture.isolation_evidence or {}).get("mcp_plugin_scan")
     if plugin_scan is not None:
         supplemental["mcp_plugin_scan"] = plugin_scan
+    if is_afi(capture.variant):
+        supplemental.update(afi_session_fields(
+            condition=capture.condition,
+            hook_reports=hook_reports,
+            hook_last=hook_last,
+            additional_context=capture.afi_additional_context,
+            context_path=capture.afi_context_path,
+        ))
     if hook_last:
         supplemental["hook_debug"] = {
             key: hook_last.get(key)

@@ -31,6 +31,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from benchmarks.layer4.cursor_afi import (
+    AFI_BASELINE_HOOK_DESCRIPTION,
+    AFI_BASELINE_SCRIPT,
+    AFI_OVERHAUST_HOOK_DESCRIPTION,
+    AFI_OVERHAUST_SCRIPT,
+    AFI_VARIANT,
+    INTEGRATION_AFI_BASELINE,
+    require_variant,
+)
 from benchmarks.layer4.cursor_parse import OVERHAUST_MCP_TOOL_NAMES, TELEMETRY_CATALOG
 from benchmarks.repro import capture_repository_snapshot, restore_repository_snapshot
 
@@ -643,6 +652,7 @@ def build_cursor_env(
     prompt_file: Optional[Path],
     harness_session_id: str,
     home: Optional[Path],
+    afi_context_file: Optional[Path] = None,
 ) -> Dict[str, str]:
     """
     Child environment. The task prompt is not copied into an env var.
@@ -650,7 +660,8 @@ def build_cursor_env(
     `OVERHAUST_CURSOR_PROMPT_FILE` is set only for the OverHaust condition.
     `isolated-home` sets HOME to an empty per-session directory. Credentials
     are not copied into that directory. `CURSOR_API_KEY` is left in the
-    environment when the caller already set it.
+    environment when the caller already set it. `afi_context_file` is set
+    only when the caller passes it. Omitted, that variable is not added.
     """
     env = cursor_agent_env(base, home=home)
     env["OVERHAUST_DB_PATH"] = db_path
@@ -662,6 +673,8 @@ def build_cursor_env(
     if prompt_file is not None:
         env["OVERHAUST_CURSOR_PROMPT_FILE"] = str(prompt_file)
         env["OVERHAUST_CURSOR_SESSION_ID"] = harness_session_id
+    if afi_context_file is not None:
+        env["OVERHAUST_AFI_CONTEXT_FILE"] = str(afi_context_file)
     return env
 
 
@@ -693,8 +706,109 @@ def _hook_commands(data: Dict[str, Any]) -> List[str]:
     return commands
 
 
-def verify_hook_layout(root: Path, *, condition: str, hook_command: str) -> HookLayout:
+def _write_hooks_file(dest: Path, *, description: str, hook_command: str) -> None:
+    cursor_dir = dest / ".cursor"
+    cursor_dir.mkdir(parents=True, exist_ok=True)
+    hooks = {
+        "version": 1,
+        "description": description,
+        "hooks": {
+            "sessionStart": [
+                {"command": hook_command},
+            ],
+        },
+    }
+    (cursor_dir / "hooks.json").write_text(
+        json.dumps(hooks, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _verify_afi_hook_layout(
+    root: Path,
+    *,
+    condition: str,
+    hook_command: str,
+    variant: str,
+) -> HookLayout:
+    """Both afi-v1 conditions have one sessionStart hook and no other Cursor config."""
+    require_variant(variant)
+    problems: List[str] = []
+    files = _cursor_tree(root)
+    hooks_path = root / ".cursor" / "hooks.json"
+    rules = root / ".cursor" / "rules"
+    mcp = root / ".cursor" / "mcp.json"
+    if rules.exists():
+        problems.append("workspace contains .cursor/rules")
+    if mcp.exists():
+        problems.append("workspace contains .cursor/mcp.json")
+    if condition == "baseline":
+        label = "baseline"
+        script_name = AFI_BASELINE_SCRIPT
+        forbidden = (HOOK_SCRIPT_NAME, AFI_OVERHAUST_SCRIPT)
+    elif condition == "overhaust":
+        label = "overhaust"
+        script_name = AFI_OVERHAUST_SCRIPT
+        forbidden = ()
+    else:
+        return HookLayout(False, False, [], None, [f"unknown condition {condition}"])
+    events: List[str] = []
+    command: Optional[str] = None
+    if not hooks_path.is_file():
+        problems.append(f"{label} workspace is missing .cursor/hooks.json")
+    else:
+        try:
+            data = json.loads(hooks_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            data = None
+            problems.append(f"{label} hooks.json is not JSON")
+        if isinstance(data, dict):
+            hook_map = data.get("hooks") or {}
+            if isinstance(hook_map, dict):
+                events = sorted(str(name) for name in hook_map.keys())
+            if events != ["sessionStart"]:
+                problems.append(
+                    f"{label} hooks.json events must be only sessionStart, got {events}"
+                )
+            commands = _hook_commands(data)
+            command = commands[0] if commands else None
+            if command != hook_command:
+                problems.append("sessionStart command does not match the harness hook")
+            if command and "overhaust_user_prompt_hook.py" in command:
+                problems.append("sessionStart points at the Codex UserPromptSubmit hook")
+            if command and script_name not in command:
+                problems.append(f"sessionStart command is not the {label} afi-v1 hook")
+            for name in forbidden:
+                if command and name in command:
+                    problems.append(f"baseline sessionStart points at {name}")
+    unexpected = [path for path in files if path != ".cursor/hooks.json"]
+    if unexpected:
+        problems.append(f"{label} workspace has extra .cursor files: " + ", ".join(unexpected))
+    return HookLayout(
+        ok=not problems,
+        hooks_present=hooks_path.is_file(),
+        events=events,
+        command=command,
+        problems=problems,
+        extra_paths=files,
+    )
+
+
+def verify_hook_layout(
+    root: Path,
+    *,
+    condition: str,
+    hook_command: str,
+    variant: Optional[str] = None,
+) -> HookLayout:
     """Read the workspace. Do not assume the condition was applied."""
+    if variant is not None:
+        return _verify_afi_hook_layout(
+            root,
+            condition=condition,
+            hook_command=hook_command,
+            variant=variant,
+        )
     problems: List[str] = []
     files = _cursor_tree(root)
     hooks_path = root / ".cursor" / "hooks.json"
@@ -759,6 +873,7 @@ def prepare_session_workspace(
     *,
     condition: str,
     hook_command: str,
+    variant: Optional[str] = None,
 ) -> PreparedWorkspace:
     """
     Restore the shared fixture, copy it, then install hooks only for OverHaust.
@@ -803,33 +918,38 @@ def prepare_session_workspace(
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(canonical, dest)
+    require_variant(variant)
     if condition == "overhaust":
-        cursor_dir = dest / ".cursor"
-        cursor_dir.mkdir(parents=True, exist_ok=True)
-        hooks = {
-            "version": 1,
-            "description": (
+        if variant is None:
+            description = (
                 "Layer 4 OverHaust condition. sessionStart calls "
                 "invoke_context_request. No MCP server is configured here."
-            ),
-            "hooks": {
-                "sessionStart": [
-                    {"command": hook_command},
-                ],
-            },
-        }
-        (cursor_dir / "hooks.json").write_text(
-            json.dumps(hooks, indent=2) + "\n",
-            encoding="utf-8",
-        )
+            )
+        else:
+            description = AFI_OVERHAUST_HOOK_DESCRIPTION
+        _write_hooks_file(dest, description=description, hook_command=hook_command)
         integration = INTEGRATION_HOOK
         installed = hook_command
     elif condition == "baseline":
-        integration = INTEGRATION_NONE
-        installed = None
+        if variant is None:
+            integration = INTEGRATION_NONE
+            installed = None
+        else:
+            _write_hooks_file(
+                dest,
+                description=AFI_BASELINE_HOOK_DESCRIPTION,
+                hook_command=hook_command,
+            )
+            integration = INTEGRATION_AFI_BASELINE
+            installed = hook_command
     else:
         raise ValueError(f"invalid condition: {condition}")
-    layout = verify_hook_layout(dest, condition=condition, hook_command=hook_command)
+    layout = verify_hook_layout(
+        dest,
+        condition=condition,
+        hook_command=hook_command,
+        variant=variant,
+    )
     pre_agent = capture_repository_snapshot(str(dest))
     return PreparedWorkspace(
         root=dest,

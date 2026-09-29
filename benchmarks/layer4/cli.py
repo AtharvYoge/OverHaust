@@ -141,6 +141,28 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write the session plan and fixture hash. Do not launch an agent.",
     )
+    parser.add_argument(
+        "--answer-format-instruction",
+        default=None,
+        metavar="VARIANT",
+        help=(
+            "Cursor only. Opt-in experiment. The only accepted value is afi-v1. "
+            "Omitted, the run matches the default Cursor harness, including "
+            "result file names. afi-v1 writes layer4-cursor-afi-v1-<stamp>."
+        ),
+    )
+    parser.add_argument(
+        "--task",
+        action="append",
+        dest="task_ids",
+        default=None,
+        metavar="TASK_ID",
+        help=(
+            "Cursor only. Repeat to keep a subset of tasks. Kept tasks stay in "
+            "the full task-list order, then the shared pair planner runs with "
+            "the same seed and rep count. Omitted means every task."
+        ),
+    )
     return parser
 
 
@@ -157,6 +179,10 @@ def _reject_cursor_flags_on_codex(args: argparse.Namespace) -> str | None:
         return "--reps is only valid with --agent cursor"
     if args.gate_after is not None:
         return "--gate-after is only valid with --agent cursor"
+    if args.answer_format_instruction is not None:
+        return "--answer-format-instruction is only valid with --agent cursor"
+    if args.task_ids:
+        return "--task is only valid with --agent cursor"
     return None
 
 
@@ -179,6 +205,15 @@ def _main_cursor(args: argparse.Namespace) -> int:
         return 2
     if args.reps is not None and args.reps < 1:
         print("--reps must be >= 1", file=sys.stderr)
+        return 2
+    if (
+        args.answer_format_instruction is not None
+        and args.answer_format_instruction != "afi-v1"
+    ):
+        print(
+            "--answer-format-instruction only accepts afi-v1",
+            file=sys.stderr,
+        )
         return 2
     gate_after = None
     if args.gate_after is not None:
@@ -220,6 +255,8 @@ def _main_cursor(args: argparse.Namespace) -> int:
         probe_timeout_s=probe_timeout_s,
         reps=args.reps,
         gate_after=gate_after,
+        answer_format_instruction=args.answer_format_instruction,
+        task_ids=args.task_ids,
     )
     try:
         report = run_cursor(config)

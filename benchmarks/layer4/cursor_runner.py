@@ -26,6 +26,16 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from benchmarks import BENCHMARK_VERSION
 from benchmarks.layer4 import SCHEMA_VERSION
+from benchmarks.layer4.cursor_afi import (
+    AFI_METHODOLOGY,
+    INSTRUCTION,
+    cursor_afi_hook_command,
+    is_afi,
+    preview_answer_format,
+    require_variant,
+    result_prefix,
+    wrapper_record,
+)
 from benchmarks.layer4.cursor_adapter import (
     CursorProbe,
     CursorSessionCapture,
@@ -69,6 +79,7 @@ from benchmarks.layer4.cursor_keychain import (
     KeychainGuard,
 )
 from benchmarks.layer4.cursor_store import inspect_session_store, release_sqlite_resources
+from benchmarks.tasks_loader import filter_tasks
 from benchmarks.layer4.matrix import (
     FULL_NAME,
     PILOT_NAME,
@@ -172,6 +183,10 @@ class CursorRunConfig:
     gate_after: Optional[Sequence[int]] = None
     gate_wait: Optional[Callable[[Path], str]] = None
     gate_sleeper: Optional[Callable[[float], None]] = None
+    # None is the default harness. "afi-v1" is the opt-in instruction experiment.
+    answer_format_instruction: Optional[str] = None
+    # None runs every loaded task. A list keeps those ids in full-task order.
+    task_ids: Optional[Sequence[str]] = None
 
 
 def cursor_reps(preset: str) -> int:
@@ -253,8 +268,8 @@ def _execution_order_policy(preset: str, reps: int, overridden: bool) -> str:
     )
 
 
-def gate_file_path(results_dir: Path, stamp: str) -> Path:
-    return results_dir / f"layer4-cursor-{stamp}.gate"
+def gate_file_path(results_dir: Path, stamp: str, *, prefix: str = "layer4-cursor") -> Path:
+    return results_dir / f"{prefix}-{stamp}.gate"
 
 
 def poll_gate_file(path: Path, sleeper: Optional[Callable[[float], None]] = None) -> str:
@@ -355,13 +370,18 @@ def _as_text(value: Any) -> str:
     return str(value)
 
 
-def allocate_cursor_result_paths(results_dir: Path, stamp: Optional[str] = None) -> Dict[str, Path]:
+def allocate_cursor_result_paths(
+    results_dir: Path,
+    stamp: Optional[str] = None,
+    *,
+    prefix: str = "layer4-cursor",
+) -> Dict[str, Path]:
     results_dir.mkdir(parents=True, exist_ok=True)
     base = stamp or _stamp()
     n = 0
     while True:
         suffix = "" if n == 0 else f"-{n}"
-        name = f"layer4-cursor-{base}{suffix}"
+        name = f"{prefix}-{base}{suffix}"
         json_path = results_dir / f"{name}.json"
         md_path = results_dir / f"{name}.md"
         if not json_path.exists() and not md_path.exists():
@@ -890,6 +910,7 @@ def _execute_session(
         dest,
         condition=plan.condition,
         hook_command=hook_command,
+        variant=config.answer_format_instruction,
     )
     prompt_written = False
     if plan.condition == "overhaust" and prepared.restore_verified and prepared.layout.ok:
@@ -909,6 +930,11 @@ def _execute_session(
     model = config.model or CURSOR_DEFAULT_MODEL
     command = build_cursor_command(binary=binary, prompt=plan.prompt, model=model)
     child_home = session_home if config.isolation == ISOLATION_HOME else None
+    afi_context_path = (
+        session_dir / "additional-context.txt"
+        if is_afi(config.answer_format_instruction)
+        else None
+    )
     child_env = build_cursor_env(
         env,
         db_path=workspace.db_path,
@@ -917,6 +943,7 @@ def _execute_session(
         prompt_file=prompt_path if prompt_written else None,
         harness_session_id=plan.session_id,
         home=child_home,
+        afi_context_file=afi_context_path,
     )
 
     stdout = ""
@@ -1026,7 +1053,12 @@ def _execute_session(
 
     post_layout = prepared.layout
     if dest.is_dir():
-        post_layout = verify_hook_layout(dest, condition=plan.condition, hook_command=hook_command)
+        post_layout = verify_hook_layout(
+            dest,
+            condition=plan.condition,
+            hook_command=hook_command,
+            variant=config.answer_format_instruction,
+        )
         if prepared.layout.ok and not post_layout.ok:
             post_layout.problems = list(prepared.layout.problems) + [
                 "hook layout changed during the session: " + "; ".join(post_layout.problems)
@@ -1093,6 +1125,13 @@ def _execute_session(
         overhaust_commit=commit,
         prompt_file_written=prompt_written,
         isolation_evidence=isolation_evidence,
+        variant=config.answer_format_instruction,
+        afi_additional_context=(
+            afi_context_path.read_text(encoding="utf-8")
+            if afi_context_path is not None and afi_context_path.is_file()
+            else None
+        ),
+        afi_context_path=str(afi_context_path) if afi_context_path is not None else None,
     )
     try:
         return session_from_capture(capture, task)
@@ -1184,9 +1223,15 @@ def _session_after_failure(
     return session
 
 
-def _persist_raw(sessions: Sequence[Layer4SessionResult], results_dir: Path, stamp: str) -> None:
+def _persist_raw(
+    sessions: Sequence[Layer4SessionResult],
+    results_dir: Path,
+    stamp: str,
+    *,
+    prefix: str = "layer4-cursor",
+) -> None:
     results_dir.mkdir(parents=True, exist_ok=True)
-    stem = f"layer4-cursor-{stamp}"
+    stem = f"{prefix}-{stamp}"
     for session in sessions:
         paths = dict(session.raw_telemetry_paths)
         moved: Dict[str, Optional[str]] = {}
@@ -1202,6 +1247,15 @@ def _persist_raw(sessions: Sequence[Layer4SessionResult], results_dir: Path, sta
             moved[key] = str(dest)
         moved["workspace"] = None
         session.raw_telemetry_paths = moved
+        supplemental = dict(session.supplemental_telemetry or {})
+        context_source = supplemental.get("additional_context_path")
+        if context_source and Path(str(context_source)).is_file():
+            context_dest = results_dir / f"{stem}-{session.session_id}.additional-context.txt"
+            if context_dest.exists():
+                raise PreflightError(f"Refusing to overwrite additional context {context_dest}")
+            shutil.copyfile(str(context_source), context_dest)
+            supplemental["additional_context_path"] = str(context_dest)
+            session.supplemental_telemetry = supplemental
 
 
 def _files_inspected_analysis(sessions: Sequence[Layer4SessionResult]) -> Dict[str, Any]:
@@ -1319,6 +1373,29 @@ def _markdown(report: Dict[str, Any]) -> str:
     ])
     for item in report.get("telemetry_catalog") or []:
         lines.append(f"| `{item['field']}` | {item['label']} |")
+    if report.get("variant"):
+        integration_line = (
+            f"- Integration: OverHaust uses `{report.get('integration_mode')}`; "
+            "baseline uses `cursor_afi_instruction_hook`"
+        )
+    else:
+        integration_line = (
+            f"- Integration: OverHaust uses `{report.get('integration_mode')}`; baseline uses `none`"
+        )
+    if report.get("variant"):
+        lines.extend([
+            f"- Variant: `{report.get('variant')}`",
+            "- Answer-format instruction:",
+            "",
+            str(report.get("answer_format_instruction") or ""),
+            "",
+            "The instruction block is that sentence plus one newline. "
+            "The separator is `---\\n`. "
+            "OverHaust additional_context is the instruction block, the separator, "
+            "then the unchanged OverHaust payload. "
+            "Baseline additional_context is the instruction sentence only.",
+            "",
+        ])
     lines.extend([
         "",
         f"- Mode: `{report['mode']}`",
@@ -1326,7 +1403,7 @@ def _markdown(report: Dict[str, Any]) -> str:
         f"- Agent: `{report.get('agent')}` {report.get('agent_version') or 'version unavailable'}",
         f"- Model requested: `{report.get('model_requested')}`",
         f"- Isolation: `{report.get('isolation')}`",
-        f"- Integration: OverHaust uses `{report.get('integration_mode')}`; baseline uses `none`",
+        integration_line,
         f"- Seed: `{report.get('seed')}`",
         f"- Fixture hash: `{report.get('snapshot_hash')}`",
         f"- OverHaust commit: `{report.get('overhaust_commit') or 'unavailable'}`",
@@ -1336,11 +1413,23 @@ def _markdown(report: Dict[str, Any]) -> str:
         "",
     ])
     if report.get("reps_overridden"):
-        lines.append(
-            f"- Reps: `{report.get('reps')}` (--reps override; "
-            f"{report.get('preset')} default is {report.get('preset_reps')}). "
-            f"This run uses all 5 tasks and {report.get('reps')} reps."
-        )
+        if report.get("task_filter"):
+            kept = ", ".join(str(task_id) for task_id in report.get("task_filter") or [])
+            lines.append(
+                f"- Reps: `{report.get('reps')}` (--reps override; "
+                f"{report.get('preset')} default is {report.get('preset_reps')}). "
+                f"Task filter kept: {kept}."
+            )
+        else:
+            lines.append(
+                f"- Reps: `{report.get('reps')}` (--reps override; "
+                f"{report.get('preset')} default is {report.get('preset_reps')}). "
+                f"This run uses all 5 tasks and {report.get('reps')} reps."
+            )
+        lines.append("")
+    if report.get("task_filter") and not report.get("reps_overridden"):
+        kept = ", ".join(str(task_id) for task_id in report.get("task_filter") or [])
+        lines.append(f"- Task filter kept: {kept}.")
         lines.append("")
     if report.get("gate_events"):
         for event in report["gate_events"]:
@@ -1489,6 +1578,26 @@ def _markdown(report: Dict[str, Any]) -> str:
     ])
     if report.get("mode") == "dry_run":
         lines.extend(["## Dry run", "", "No cursor-agent process was started.", ""])
+        if report.get("variant"):
+            lines.append(
+                "Answer-format instruction: "
+                + str(report.get("answer_format_instruction") or "")
+            )
+            lines.append("")
+            for row in report.get("answer_format_preview") or []:
+                lines.append(
+                    "- `{sid}` {cond} instruction_bytes={ib} "
+                    "overhaust_context_bytes={ob} estimated_context_tokens={tok} "
+                    "additional_context_total_bytes={tb}".format(
+                        sid=row.get("session_id"),
+                        cond=row.get("condition"),
+                        ib=row.get("instruction_bytes"),
+                        ob=row.get("overhaust_context_bytes"),
+                        tok=row.get("estimated_context_tokens"),
+                        tb=row.get("additional_context_total_bytes"),
+                    )
+                )
+            lines.append("")
     lines.append(PROMPT_CACHE_POLICY)
     lines.append("")
     return "\n".join(lines)
@@ -1589,6 +1698,29 @@ def format_cursor_dry_run(report: Dict[str, Any]) -> str:
                 sid=entry.get("session_id"),
             )
         )
+    preview = report.get("answer_format_preview")
+    if preview:
+        lines.append(
+            "answer_format_instruction: " + str(report.get("answer_format_instruction") or "")
+        )
+        lines.append("additional_context:")
+        for row in preview:
+            lines.append(
+                "  session={sid} condition={cond} rep={rep} "
+                "instruction_bytes={ib} overhaust_context_bytes={ob} "
+                "estimated_context_tokens={tok} additional_context_total_bytes={tb} "
+                "overhaust_context_sha256={oh} additional_context_sha256={ah}".format(
+                    sid=row.get("session_id"),
+                    cond=row.get("condition"),
+                    rep=row.get("rep"),
+                    ib=row.get("instruction_bytes"),
+                    ob=row.get("overhaust_context_bytes"),
+                    tok=row.get("estimated_context_tokens"),
+                    tb=row.get("additional_context_total_bytes"),
+                    oh=row.get("overhaust_context_sha256"),
+                    ah=row.get("additional_context_sha256"),
+                )
+            )
     lines.append("telemetry:")
     for row in telemetry_catalog_lines():
         lines.append(f"  {row}")
@@ -1715,15 +1847,21 @@ def _mcp_cleanup_report(
     return {"cleanup_verified": ok, "restored": ok, "sessions": rows}
 
 
-def _integration_mode(condition: str) -> str:
+def _integration_mode(condition: str, variant: Optional[str] = None) -> str:
     if condition == "overhaust":
         return "cursor_session_start_hook"
+    if is_afi(variant):
+        return "cursor_afi_instruction_hook"
     return "none"
 
 
-def _planned_entry(plan: SessionPlan, index: int) -> Dict[str, Any]:
+def _planned_entry(
+    plan: SessionPlan,
+    index: int,
+    variant: Optional[str] = None,
+) -> Dict[str, Any]:
     entry = _order_entry(plan, index)
-    entry["integration_mode"] = _integration_mode(plan.condition)
+    entry["integration_mode"] = _integration_mode(plan.condition, variant)
     entry["prompt_sha256"] = prompt_sha256(plan.prompt)
     return entry
 
@@ -1733,8 +1871,9 @@ def write_cursor_report(
     results_dir: Path,
     *,
     stamp: Optional[str] = None,
+    prefix: str = "layer4-cursor",
 ) -> Dict[str, str]:
-    paths = allocate_cursor_result_paths(results_dir, stamp)
+    paths = allocate_cursor_result_paths(results_dir, stamp, prefix=prefix)
     payload = json.dumps(report, indent=2) + "\n"
     json_path = paths["json"]
     md_path = paths["md"]
@@ -1761,7 +1900,17 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
         )
     model = config.model or CURSOR_DEFAULT_MODEL
     config.model = model
+    try:
+        require_variant(config.answer_format_instruction)
+    except ValueError as exc:
+        raise PreflightError(str(exc)) from exc
+    name_prefix = result_prefix(config.answer_format_instruction)
     tasks = load_full_tasks()
+    if config.task_ids:
+        try:
+            tasks = filter_tasks(tasks, config.task_ids)
+        except ValueError as exc:
+            raise PreflightError(str(exc)) from exc
     reps, reps_overridden = resolve_cursor_reps(config.preset, config.reps)
     try:
         selected = normalize_conditions(config.conditions)
@@ -1793,9 +1942,9 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
         mcp_cleanup: Optional[Dict[str, Any]] = None
         stopped_at: Optional[str] = None
         stop_reason: Optional[str] = None
-        reserved = allocate_cursor_result_paths(results_dir, config.stamp)
+        reserved = allocate_cursor_result_paths(results_dir, config.stamp, prefix=name_prefix)
         used_stamp = str(reserved["stamp"])
-        gate_path = gate_file_path(results_dir, used_stamp)
+        gate_path = gate_file_path(results_dir, used_stamp, prefix=name_prefix)
         gate_events: List[Dict[str, Any]] = []
         interrupted = False
         gate_set = set(gate_indices)
@@ -1810,7 +1959,10 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
             )
             cache = cache_analysis(sessions)
             cache["note"] = CURSOR_CACHE_NOTE
-            planned = [_planned_entry(plan, index) for index, plan in enumerate(plans)]
+            planned = [
+                _planned_entry(plan, index, config.answer_format_instruction)
+                for index, plan in enumerate(plans)
+            ]
             actual = [_order_entry(session, index) for index, session in enumerate(sessions)]
             for entry, session in zip(actual, sessions):
                 entry["integration_mode"] = session.integration_path
@@ -1825,7 +1977,11 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                 "instrumentation_only": True,
                 "claim_policy": CURSOR_CLAIM_POLICY,
                 "cache_control_note": PROMPT_CACHE_POLICY,
-                "methodology": _methodology(),
+                "methodology": (
+                    _methodology() + "\n\n" + AFI_METHODOLOGY
+                    if is_afi(config.answer_format_instruction)
+                    else _methodology()
+                ),
                 "prompt_file_policy": PROMPT_FILE_POLICY,
                 "means_policy": MEANS_POLICY,
                 "telemetry_catalog": [dict(item) for item in TELEMETRY_CATALOG],
@@ -1882,6 +2038,35 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                     "cacheReadTokens is not included in inputTokens."
                 ),
             }
+            if is_afi(config.answer_format_instruction):
+                built["variant"] = config.answer_format_instruction
+                built["answer_format_instruction"] = INSTRUCTION
+                built["answer_format_wrapper"] = wrapper_record()
+                if config.dry_run:
+                    preview_rows = preview_answer_format(plans, workspace.db_path)
+                    for row in preview_rows:
+                        text = row.pop("additional_context", None)
+                        if text is None:
+                            continue
+                        dest = results_dir / (
+                            f"{name_prefix}-{used_stamp}-{row['session_id']}"
+                            ".additional-context.txt"
+                        )
+                        if dest.exists():
+                            raise PreflightError(
+                                f"Refusing to overwrite additional context {dest}"
+                            )
+                        dest.write_text(text, encoding="utf-8")
+                        row["additional_context_path"] = str(dest)
+                    built["answer_format_preview"] = preview_rows
+            if config.task_ids:
+                built["task_filter"] = [task.task_id for task in tasks]
+                built["execution_order_policy"] = (
+                    str(built["execution_order_policy"])
+                    + " Task filter kept: "
+                    + ", ".join(task.task_id for task in tasks)
+                    + "."
+                )
             if len(selected) == 1:
                 built["single_condition"] = selected[0]
             if reps_overridden:
@@ -1947,6 +2132,13 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                     run_dir = Path(tempfile.mkdtemp(prefix="layer4-cursor-"))
                     try:
                         for index, plan in enumerate(plans):
+                            active_hook = hook_command
+                            if is_afi(config.answer_format_instruction):
+                                active_hook = cursor_afi_hook_command(
+                                    repo_root,
+                                    config.python or sys.executable,
+                                    condition=plan.condition,
+                                )
                             try:
                                 session = _execute_session(
                                     plan,
@@ -1958,7 +2150,7 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                                     env=env,
                                     run_dir=run_dir,
                                     runner=runner,
-                                    hook_command=hook_command,
+                                    hook_command=active_hook,
                                     state_home=state_home,
                                     commit=commit,
                                 )
@@ -1998,6 +2190,7 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                                     assemble(interim=True, interim_after=index),
                                     results_dir,
                                     stamp=f"{used_stamp}-interim-after-{index}",
+                                    prefix=name_prefix,
                                 )
                                 if config.gate_wait is not None:
                                     decision = str(config.gate_wait(gate_path)).strip().lower()
@@ -2019,7 +2212,7 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                                     stopped_at = session.session_id
                                     stop_reason = f"gate declined after session {index}"
                                     break
-                        _persist_raw(sessions, results_dir, used_stamp)
+                        _persist_raw(sessions, results_dir, used_stamp, prefix=name_prefix)
                     finally:
                         shutil.rmtree(run_dir, ignore_errors=True)
                         state_restore = guard.restore()
@@ -2049,7 +2242,7 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
         if config.dry_run:
             report["dry_run_note"] = "No cursor-agent process was started."
             report["dry_run_text"] = format_cursor_dry_run(report)
-        paths = write_cursor_report(report, results_dir, stamp=used_stamp)
+        paths = write_cursor_report(report, results_dir, stamp=used_stamp, prefix=name_prefix)
         report["_output_paths"] = paths
         report["output_dir"] = str(results_dir)
         if config.dry_run:
