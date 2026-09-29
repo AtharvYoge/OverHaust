@@ -36,7 +36,6 @@ from benchmarks.layer4.cursor_afi import (
     AFI_BASELINE_SCRIPT,
     AFI_OVERHAUST_HOOK_DESCRIPTION,
     AFI_OVERHAUST_SCRIPT,
-    AFI_VARIANT,
     INTEGRATION_AFI_BASELINE,
     require_variant,
 )

@@ -30,7 +30,6 @@ from benchmarks.layer4.cursor_condition import (
     prepare_session_workspace,
 )
 from benchmarks.layer4.cursor_runner import (
-    CursorRunConfig,
     _methodology,
     run_cursor,
 )
