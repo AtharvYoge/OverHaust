@@ -652,6 +652,7 @@ def build_cursor_env(
     harness_session_id: str,
     home: Optional[Path],
     afi_context_file: Optional[Path] = None,
+    additional_context_file: Optional[Path] = None,
 ) -> Dict[str, str]:
     """
     Child environment. The task prompt is not copied into an env var.
@@ -661,6 +662,8 @@ def build_cursor_env(
     are not copied into that directory. `CURSOR_API_KEY` is left in the
     environment when the caller already set it. `afi_context_file` is set
     only when the caller passes it. Omitted, that variable is not added.
+    ``additional_context_file`` sets ``OVERHAUST_ADDITIONAL_CONTEXT_FILE``
+    only when the caller passes it. Omitted, that variable is removed.
     """
     env = cursor_agent_env(base, home=home)
     env["OVERHAUST_DB_PATH"] = db_path
@@ -674,6 +677,9 @@ def build_cursor_env(
         env["OVERHAUST_CURSOR_SESSION_ID"] = harness_session_id
     if afi_context_file is not None:
         env["OVERHAUST_AFI_CONTEXT_FILE"] = str(afi_context_file)
+    env.pop("OVERHAUST_ADDITIONAL_CONTEXT_FILE", None)
+    if additional_context_file is not None:
+        env["OVERHAUST_ADDITIONAL_CONTEXT_FILE"] = str(additional_context_file)
     return env
 
 

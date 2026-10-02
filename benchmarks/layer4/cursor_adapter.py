@@ -41,6 +41,11 @@ from benchmarks.layer4.cursor_parse import (
     tool_and_file_figures,
 )
 from benchmarks.layer4.cursor_store import StoreInspection
+from benchmarks.layer4.cursor_saved_context import (
+    baseline_saved_fields,
+    overhaust_saved_fields,
+    saved_context_problems,
+)
 from benchmarks.layer4.taskb_coverage import taskb_coverage
 from benchmarks.layer4.schema import (
     Layer4SessionResult,
@@ -121,6 +126,9 @@ class CursorSessionCapture:
     variant: Optional[str] = None
     afi_additional_context: Optional[str] = None
     afi_context_path: Optional[str] = None
+    save_additional_context: bool = False
+    saved_additional_context: Optional[str] = None
+    saved_additional_context_path: Optional[str] = None
 
 
 class CursorAdapter:
@@ -353,6 +361,13 @@ def session_from_capture(
             store_parseable=capture.store.parseable,
             store_marker_present=capture.store.marker_present,
         ))
+    if capture.save_additional_context and not is_afi(capture.variant) and capture.condition == "overhaust":
+        invalid.extend(saved_context_problems(
+            text=capture.saved_additional_context,
+            hook_last=hook_last,
+            store_parseable=capture.store.parseable,
+            store_marker_present=capture.store.marker_present,
+        ))
     if obs.overhaust_mcp_calls:
         invalid.append("overhaust_mcp_tool_called")
     if capture.store.parseable and capture.store.overhaust_tools:
@@ -512,6 +527,14 @@ def session_from_capture(
             "requested": capture.model_requested,
             "reported": model_reported,
         }
+    if capture.save_additional_context and not is_afi(capture.variant):
+        if capture.condition == "baseline":
+            supplemental.update(baseline_saved_fields())
+        elif capture.condition == "overhaust":
+            supplemental.update(overhaust_saved_fields(
+                capture.saved_additional_context,
+                capture.saved_additional_context_path,
+            ))
     coverage = taskb_coverage(task, answer)
     if coverage is not None:
         supplemental["caller_coverage"] = coverage["caller_coverage"]

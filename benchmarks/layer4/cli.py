@@ -165,6 +165,16 @@ def build_parser() -> argparse.ArgumentParser:
             "when named here."
         ),
     )
+    parser.add_argument(
+        "--save-additional-context",
+        action="store_true",
+        help=(
+            "Cursor only. Save the exact sessionStart additional_context text "
+            "the OverHaust hook emits. Omitted, the run is unchanged. Baseline "
+            "still has no hook. With --answer-format-instruction afi-v1 this "
+            "flag does not write a second copy."
+        ),
+    )
     return parser
 
 
@@ -185,6 +195,8 @@ def _reject_cursor_flags_on_codex(args: argparse.Namespace) -> str | None:
         return "--answer-format-instruction is only valid with --agent cursor"
     if args.task_ids:
         return "--task is only valid with --agent cursor"
+    if args.save_additional_context:
+        return "--save-additional-context is only valid with --agent cursor"
     return None
 
 
@@ -259,6 +271,7 @@ def _main_cursor(args: argparse.Namespace) -> int:
         gate_after=gate_after,
         answer_format_instruction=args.answer_format_instruction,
         task_ids=args.task_ids,
+        save_additional_context=bool(args.save_additional_context),
     )
     try:
         report = run_cursor(config)

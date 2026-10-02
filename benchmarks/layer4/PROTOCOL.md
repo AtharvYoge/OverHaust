@@ -308,6 +308,32 @@ every other task omit them. This task does not require
 `--answer-format-instruction`. With that flag omitted, baseline still has
 no hook.
 
+### Opt-in saved additional_context (`--save-additional-context`)
+
+`--save-additional-context` defaults to off. Off, hook stdout, `hooks.json`,
+the result prefix `layer4-cursor-<stamp>`, and the result schema are the
+default harness. The flag does not change retrieval.
+
+On, and with `--answer-format-instruction` omitted, the OverHaust child
+receives `OVERHAUST_ADDITIONAL_CONTEXT_FILE`. `overhaust_cursor_session_start_hook.py`
+writes the exact `additional_context` value it emits to that path, then
+appends a debug line with `additional_context_bytes` and
+`additional_context_sha256`. Hook stdout is the same JSON as with the flag
+off. The harness copies the file to
+`<stem>-<session>.additional-context.txt` and refuses to overwrite an
+existing file. Supplemental telemetry records the byte count and sha256.
+The session is invalid if that file is missing, or if its bytes or sha256
+disagree with the hook log, or if a readable session store disagrees about
+whether the OverHaust marker is present.
+
+Baseline still has no hook. Its supplemental telemetry records
+`additional_context_bytes: 0` and `additional_context_injected: false`.
+The existing baseline contamination checks stay in force.
+
+With `--answer-format-instruction afi-v1` the flag is a no-op. afi-v1 already
+saves the text each condition's hook emits, and this flag does not set
+`OVERHAUST_ADDITIONAL_CONTEXT_FILE` or write a second file.
+
 ### Isolation
 
 The only intended difference between conditions is that hook. Neither

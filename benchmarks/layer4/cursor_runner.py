@@ -26,6 +26,10 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from benchmarks import BENCHMARK_VERSION
 from benchmarks.layer4 import SCHEMA_VERSION
+from benchmarks.layer4.cursor_saved_context import (
+    SAVE_CONTEXT_METHODOLOGY,
+    preview_saved_context,
+)
 from benchmarks.layer4.cursor_afi import (
     AFI_METHODOLOGY,
     INSTRUCTION,
@@ -187,6 +191,8 @@ class CursorRunConfig:
     answer_format_instruction: Optional[str] = None
     # None runs every loaded task. A list keeps those ids in full-task order.
     task_ids: Optional[Sequence[str]] = None
+    # False leaves hook stdout, hooks.json, and the result schema unchanged.
+    save_additional_context: bool = False
 
 
 def cursor_reps(preset: str) -> int:
@@ -930,9 +936,18 @@ def _execute_session(
     model = config.model or CURSOR_DEFAULT_MODEL
     command = build_cursor_command(binary=binary, prompt=plan.prompt, model=model)
     child_home = session_home if config.isolation == ISOLATION_HOME else None
+    save_context = (
+        bool(config.save_additional_context)
+        and not is_afi(config.answer_format_instruction)
+    )
     afi_context_path = (
         session_dir / "additional-context.txt"
         if is_afi(config.answer_format_instruction)
+        else None
+    )
+    saved_context_path = (
+        session_dir / "additional-context.txt"
+        if save_context and plan.condition == "overhaust"
         else None
     )
     child_env = build_cursor_env(
@@ -944,6 +959,7 @@ def _execute_session(
         harness_session_id=plan.session_id,
         home=child_home,
         afi_context_file=afi_context_path,
+        additional_context_file=saved_context_path,
     )
 
     stdout = ""
@@ -1132,6 +1148,15 @@ def _execute_session(
             else None
         ),
         afi_context_path=str(afi_context_path) if afi_context_path is not None else None,
+        save_additional_context=save_context,
+        saved_additional_context=(
+            saved_context_path.read_text(encoding="utf-8")
+            if saved_context_path is not None and saved_context_path.is_file()
+            else None
+        ),
+        saved_additional_context_path=(
+            str(saved_context_path) if saved_context_path is not None else None
+        ),
     )
     try:
         return session_from_capture(capture, task)
@@ -1394,6 +1419,13 @@ def _markdown(report: Dict[str, Any]) -> str:
             "OverHaust additional_context is the instruction block, the separator, "
             "then the unchanged OverHaust payload. "
             "Baseline additional_context is the instruction sentence only.",
+            "",
+        ])
+    if report.get("save_additional_context"):
+        lines.extend([
+            "- `--save-additional-context` is on. OverHaust saves the exact "
+            "sessionStart additional_context text. Baseline injects none "
+            "(`additional_context_bytes` 0).",
             "",
         ])
     lines.extend([
@@ -1721,6 +1753,30 @@ def format_cursor_dry_run(report: Dict[str, Any]) -> str:
                     ah=row.get("additional_context_sha256"),
                 )
             )
+    saved_preview = report.get("additional_context_preview")
+    if saved_preview:
+        lines.append("save_additional_context: true")
+        lines.append("additional_context:")
+        for row in saved_preview:
+            if row.get("condition") == "baseline":
+                lines.append(
+                    "  session={sid} condition=baseline rep={rep} "
+                    "additional_context_bytes=0 injected=false".format(
+                        sid=row.get("session_id"),
+                        rep=row.get("rep"),
+                    )
+                )
+            else:
+                lines.append(
+                    "  session={sid} condition={cond} rep={rep} "
+                    "additional_context_bytes={nbytes} additional_context_sha256={sha}".format(
+                        sid=row.get("session_id"),
+                        cond=row.get("condition"),
+                        rep=row.get("rep"),
+                        nbytes=row.get("additional_context_bytes"),
+                        sha=row.get("additional_context_sha256"),
+                    )
+                )
     lines.append("telemetry:")
     for row in telemetry_catalog_lines():
         lines.append(f"  {row}")
@@ -2074,6 +2130,26 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
                         dest.write_text(text, encoding="utf-8")
                         row["additional_context_path"] = str(dest)
                     built["answer_format_preview"] = preview_rows
+            elif config.save_additional_context:
+                built["save_additional_context"] = True
+                built["methodology"] = _methodology() + "\n\n" + SAVE_CONTEXT_METHODOLOGY
+                if config.dry_run:
+                    preview_rows = preview_saved_context(plans, workspace.db_path)
+                    for row in preview_rows:
+                        text = row.pop("additional_context", None)
+                        if not text:
+                            continue
+                        dest = results_dir / (
+                            f"{name_prefix}-{used_stamp}-{row['session_id']}"
+                            ".additional-context.txt"
+                        )
+                        if dest.exists():
+                            raise PreflightError(
+                                f"Refusing to overwrite additional context {dest}"
+                            )
+                        dest.write_text(text, encoding="utf-8")
+                        row["additional_context_path"] = str(dest)
+                    built["additional_context_preview"] = preview_rows
             if config.task_ids:
                 built["task_filter"] = [task.task_id for task in tasks]
                 built["execution_order_policy"] = (

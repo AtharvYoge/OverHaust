@@ -12,8 +12,15 @@ packages.integrations.cursor_session_start for the file-binding rules.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import sys
 from pathlib import Path
+
+# Set only when the caller wants a copy of the emitted additional_context.
+# Unset, this script does not write that file and does not change stdout.
+_CONTEXT_FILE_ENV = "OVERHAUST_ADDITIONAL_CONTEXT_FILE"
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -46,10 +53,48 @@ def _release_before_exit() -> None:
     _close_open_connections()
 
 
+def _save_emitted_additional_context(result) -> None:
+    """Write the additional_context value, and only when the env var is set.
+
+    Stdout is the caller's responsibility and is not changed here. The debug
+    line already written by the sessionStart runner stays in place. A second
+    line copies it and adds the byte count and sha256 of the saved text.
+    """
+    path = os.environ.get(_CONTEXT_FILE_ENV, "").strip()
+    if not path:
+        return
+    text = result.additional_context or ""
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    encoded = text.encode("utf-8")
+    record = dict(result.debug)
+    record["additional_context_bytes"] = len(encoded)
+    record["additional_context_sha256"] = hashlib.sha256(encoded).hexdigest()
+    debug_file = os.environ.get("OVERHAUST_INTEGRATION_DEBUG_FILE", "").strip()
+    if not debug_file:
+        return
+    debug_parent = os.path.dirname(debug_file)
+    if debug_parent:
+        os.makedirs(debug_parent, exist_ok=True)
+    line = json.dumps(record, separators=(",", ":"))
+    with open(debug_file, "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
 def main() -> int:
     raw = sys.stdin.read()
     try:
         result = run_cursor_session_start(raw)
+        try:
+            _save_emitted_additional_context(result)
+        except Exception as exc:
+            sys.stderr.write(
+                "cursor sessionStart hook save failed: "
+                f"{type(exc).__name__}\n"
+            )
         sys.stdout.write(result.stdout)
         sys.stdout.write("\n")
         sys.stdout.flush()
