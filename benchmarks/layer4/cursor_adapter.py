@@ -41,6 +41,7 @@ from benchmarks.layer4.cursor_parse import (
     tool_and_file_figures,
 )
 from benchmarks.layer4.cursor_store import StoreInspection
+from benchmarks.layer4.taskb_coverage import taskb_coverage
 from benchmarks.layer4.schema import (
     Layer4SessionResult,
     MetricFigure,
@@ -511,6 +512,11 @@ def session_from_capture(
             "requested": capture.model_requested,
             "reported": model_reported,
         }
+    coverage = taskb_coverage(task, answer)
+    if coverage is not None:
+        supplemental["caller_coverage"] = coverage["caller_coverage"]
+        supplemental["definition_coverage"] = coverage["definition_coverage"]
+        supplemental["taskb_coverage"] = coverage["taskb_coverage"]
 
     error = launch_error
     if obs.is_error and obs.result_text and not error:

@@ -292,6 +292,22 @@ Result files use the prefix `layer4-cursor-afi-v1-` and include
 keeps a subset of tasks in full task-list order and then uses the same pair
 planner. It does not change that planner.
 
+### Experimental opt-in task (`impact_change_generate_kot_defaware`)
+
+`impact_change_generate_kot` is unchanged, including its prompt. The id
+`impact_change_generate_kot_defaware` is a file under
+`benchmarks/tasks/optin/`. It is not in the pilot, the full preset, or
+`load_full_tasks()`. `--task impact_change_generate_kot_defaware` selects
+it. It uses the same expected facts, paths, and symbols. The rubric key
+`definition_file` is not read by the scorer.
+
+When that key is set, a Cursor session adds `caller_coverage` and
+`definition_coverage` on `supplemental_telemetry` after `evaluate_answer`.
+Those fields do not change `evidence_score` or `correctness`. Sessions for
+every other task omit them. This task does not require
+`--answer-format-instruction`. With that flag omitted, baseline still has
+no hook.
+
 ### Isolation
 
 The only intended difference between conditions is that hook. Neither

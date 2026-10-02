@@ -160,7 +160,9 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Cursor only. Repeat to keep a subset of tasks. Kept tasks stay in "
             "the full task-list order, then the shared pair planner runs with "
-            "the same seed and rep count. Omitted means every task."
+            "the same seed and rep count. Omitted means every frozen task. "
+            "Ids in benchmarks/tasks/optin are outside that set and load only "
+            "when named here."
         ),
     )
     return parser

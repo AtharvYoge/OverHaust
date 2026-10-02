@@ -79,7 +79,7 @@ from benchmarks.layer4.cursor_keychain import (
     KeychainGuard,
 )
 from benchmarks.layer4.cursor_store import inspect_session_store, release_sqlite_resources
-from benchmarks.tasks_loader import filter_tasks
+from benchmarks.tasks_loader import filter_tasks, load_task_set
 from benchmarks.layer4.matrix import (
     FULL_NAME,
     PILOT_NAME,
@@ -1886,6 +1886,23 @@ def write_cursor_report(
     return {"json": str(json_path), "md": str(md_path), "stamp": str(paths["stamp"])}
 
 
+def _select_cursor_tasks(task_ids: Optional[Sequence[str]]) -> List[BenchmarkTask]:
+    """Frozen five by default. An opt-in id loads only when ``--task`` names it."""
+    tasks = load_full_tasks()
+    if not task_ids:
+        return tasks
+    try:
+        return filter_tasks(tasks, task_ids)
+    except ValueError as missing:
+        try:
+            optin = load_task_set("optin")
+        except FileNotFoundError:
+            raise missing
+        known = {task.task_id for task in tasks}
+        pool = list(tasks) + [task for task in optin if task.task_id not in known]
+        return filter_tasks(pool, task_ids)
+
+
 def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
     """Execute a Cursor preset, or write its plan when `dry_run` is set."""
     config = config or CursorRunConfig()
@@ -1905,12 +1922,10 @@ def run_cursor(config: Optional[CursorRunConfig] = None) -> Dict[str, Any]:
     except ValueError as exc:
         raise PreflightError(str(exc)) from exc
     name_prefix = result_prefix(config.answer_format_instruction)
-    tasks = load_full_tasks()
-    if config.task_ids:
-        try:
-            tasks = filter_tasks(tasks, config.task_ids)
-        except ValueError as exc:
-            raise PreflightError(str(exc)) from exc
+    try:
+        tasks = _select_cursor_tasks(config.task_ids)
+    except ValueError as exc:
+        raise PreflightError(str(exc)) from exc
     reps, reps_overridden = resolve_cursor_reps(config.preset, config.reps)
     try:
         selected = normalize_conditions(config.conditions)
