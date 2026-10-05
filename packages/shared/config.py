@@ -5,27 +5,98 @@ Reads documented environment variables with safe local-first defaults.
 """
 
 import os
+import sys
 from pathlib import Path
-from typing import List
+from typing import List, Optional
+
+_DB_FILENAME = "overhaust_memory.db"
 
 
 def project_root() -> Path:
     """Directory two levels above this file.
 
-    In a source checkout that is the repository root, and the default SQLite
-    file is ``<root>/data/overhaust_memory.db``. After a wheel install the same
-    walk lands on ``site-packages``. Moving that database into a user data
-    directory is left for a later change; this function is unchanged on purpose.
+    In a source checkout that is the repository root. After a wheel install
+    the same walk lands on ``site-packages``. Host-install code still uses
+    this directory (moving those writes into the user's project is S1-5).
+    The SQLite database does not live here; see :func:`get_db_path`.
     """
     return Path(__file__).resolve().parents[2]
 
 
+def _is_source_checkout(root: Path) -> bool:
+    """True when ``root`` is the OverHaust source tree, not an install layout.
+
+    A wheel places this module at ``site-packages/packages/shared/config.py``,
+    so ``project_root()`` is ``site-packages``. That directory must never
+    receive the database. ``dist-packages`` is the Debian/Ubuntu equivalent.
+    """
+    if "site-packages" in root.parts or "dist-packages" in root.parts:
+        return False
+    return (root / "pyproject.toml").is_file() and (
+        root / "packages" / "shared" / "config.py"
+    ).is_file()
+
+
+def legacy_checkout_db_path() -> Optional[Path]:
+    """Old default ``<checkout>/data/overhaust_memory.db``, or None outside a checkout."""
+    root = project_root()
+    if not _is_source_checkout(root):
+        return None
+    return root / "data" / _DB_FILENAME
+
+
+def _absolute_xdg_data_home() -> Optional[Path]:
+    """``XDG_DATA_HOME`` when it is an absolute path, otherwise None.
+
+    The XDG Base Directory spec treats a relative value as invalid.
+    """
+    raw = os.environ.get("XDG_DATA_HOME", "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        return None
+    return path
+
+
+def user_data_dir() -> Path:
+    """Directory that holds the default SQLite file.
+
+    Linux follows the XDG Base Directory spec: ``$XDG_DATA_HOME/overhaust``
+    or ``~/.local/share/overhaust``. macOS uses ``~/.overhaust``. Windows is
+    unsupported and follows the Linux rule.
+    """
+    if sys.platform == "darwin":
+        return Path.home() / ".overhaust"
+    xdg = _absolute_xdg_data_home()
+    if xdg is not None:
+        return xdg / "overhaust"
+    return Path.home() / ".local" / "share" / "overhaust"
+
+
 def get_db_path() -> str:
-    """SQLite database file path."""
+    """SQLite database file path.
+
+    Resolution order:
+
+    1. ``OVERHAUST_DB_PATH`` when it is set to a non-empty string.
+    2. An existing legacy checkout database at
+       ``<project_root>/data/overhaust_memory.db``. The file is used in
+       place. It is not copied or migrated into the user data directory.
+    3. Otherwise ``<user_data_dir>/overhaust_memory.db`` (see
+       :func:`user_data_dir`). ``MemoryStore`` creates the parent directory
+       when it opens the file.
+
+    A wheel install has no checkout database, so the file is created under
+    the user data directory and never under ``site-packages``.
+    """
     env_path = os.getenv("OVERHAUST_DB_PATH")
     if env_path:
         return env_path
-    return str(project_root() / "data" / "overhaust_memory.db")
+    legacy = legacy_checkout_db_path()
+    if legacy is not None and legacy.is_file():
+        return str(legacy)
+    return str(user_data_dir() / _DB_FILENAME)
 
 
 def get_api_host() -> str:

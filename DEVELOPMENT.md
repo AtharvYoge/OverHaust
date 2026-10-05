@@ -91,13 +91,15 @@ Or use the config generators in `services/agent/connections.py` for Cursor, Clau
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
-| `OVERHAUST_DB_PATH` | SQLite database file path | `<repo>/data/overhaust_memory.db` |
+| `OVERHAUST_DB_PATH` | SQLite database file path | Linux: `$XDG_DATA_HOME/overhaust/overhaust_memory.db` or `~/.local/share/overhaust/overhaust_memory.db`. macOS: `~/.overhaust/overhaust_memory.db` |
 | `OVERHAUST_API_BASE_URL` | API URL for clients/demos | `http://localhost:8000` |
 | `OVERHAUST_API_PORT` | API listen port | `8000` |
 | `OVERHAUST_DEFAULT_MODEL` | Token estimation model name | `gpt-4` |
 | `OVERHAUST_EMBEDDINGS` | Enable hybrid semantic retrieval (`0`=off, `1`=on) | `0` |
 | `OVERHAUST_EMBEDDING_MODEL` | fastembed model id | `BAAI/bge-small-en-v1.5` |
 | `VITE_API_BASE_URL` | Frontend API base URL | `http://localhost:8000` |
+
+An existing checkout database at `<repo>/data/overhaust_memory.db` is reused in place when that file is already present. It is not copied into the user data directory. A new database is created under the user data directory above. `OVERHAUST_DB_PATH` overrides both.
 
 See `.env.example` for the full list.
 

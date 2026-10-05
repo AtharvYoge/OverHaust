@@ -22,8 +22,9 @@ from typing import List, Optional, Sequence
 
 # Checkout: this file lives at <repo>/overhaust/cli.py, so parents[1] is the
 # repo root (same directory the old scripts/overhaust_cli.py used).
-# Wheel: parents[1] is site-packages. Database relocation is S1-2; connect
-# still passes this directory through as the install root.
+# Wheel: parents[1] is site-packages. Connect still passes this directory
+# through as the install root (relocating those writes is S1-5). The SQLite
+# database is resolved separately by packages.shared.config.get_db_path.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))

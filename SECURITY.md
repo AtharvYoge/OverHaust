@@ -1,7 +1,7 @@
 # Security
 
 ## Boundaries
-- Local-first: all data stays in local SQLite (`data/overhaust_memory.db`).
+- Local-first: all data stays in local SQLite (user data dir `overhaust_memory.db`, or `OVERHAUST_DB_PATH`).
 - API binds localhost by default; CORS restricted to local dev origins.
 - No arbitrary code execution anywhere in the codebase.
 - No filesystem writes outside the DB file; agent has no shell access.
