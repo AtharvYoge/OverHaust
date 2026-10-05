@@ -1,12 +1,17 @@
-fastapi==0.141.1
-uvicorn==0.52.3
-pydantic==2.13.4
-tiktoken==0.13.0
-mcp==2.0.0
-requests==2.32.3
-
-httpx==0.28.1
-fastembed==0.6.0
-
-# Optional: development/test tooling
-pytest==8.3.3
+# Dependency source of truth is pyproject.toml.
+#
+# Deprecated as a hand-maintained pin list. Kept so existing local-dev docs
+# still work (`pip install -r requirements.txt` from the repository root).
+# That command installs this package in editable mode with the api,
+# embeddings, and dev extras — the same set this file used to pin directly
+# (fastapi, uvicorn, fastembed, pytest, plus the core CLI/index/MCP/hook deps).
+#
+# Install without those extras (no fastembed / onnxruntime):
+#   pip install .
+#   pip install "git+https://github.com/AtharvYoge/OverHaust.git@alpha/v0.1"
+#
+# Optional extras:
+#   pip install ".[embeddings]"   # fastembed
+#   pip install ".[api]"          # fastapi, uvicorn
+#   pip install ".[dev]"          # pytest
+-e .[api,embeddings,dev]

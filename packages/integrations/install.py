@@ -12,13 +12,60 @@ from typing import Any, Dict, List, Optional
 
 
 def repo_root() -> Path:
-    """OverHaust monorepo root (packages/integrations → packages → root)."""
+    """OverHaust monorepo root (packages/integrations → packages → root).
+
+    After a wheel install this is site-packages. Callers that need templates
+    or hook scripts fall back to files shipped inside the ``overhaust`` package.
+    """
     return Path(__file__).resolve().parents[2]
 
 
+def _same_path(left: Path, right: Path) -> bool:
+    try:
+        return Path(left).resolve() == Path(right).resolve()
+    except OSError:
+        return False
+
+
+def _allow_package_data(root: Optional[Path]) -> bool:
+    """Use shipped package data for the install tree, not for fixture roots.
+
+    An explicit root other than ``repo_root()`` (tests, a temp checkout) keeps
+    the filesystem lookup and does not silently read the real templates.
+    """
+    if root is None:
+        return True
+    return _same_path(Path(root), repo_root())
+
+
+def _script_file(filename: str, root: Optional[Path] = None) -> Path:
+    base = Path(root) if root is not None else repo_root()
+    candidate = base / "scripts" / "integrations" / filename
+    if candidate.is_file() or not _allow_package_data(root):
+        return candidate
+    try:
+        from overhaust.resources import packaged_hook_path
+    except ImportError:
+        return candidate
+    packaged = packaged_hook_path(filename)
+    return packaged if packaged is not None else candidate
+
+
+def _template_file(rel_path: str, root: Optional[Path] = None) -> Path:
+    base = Path(root) if root is not None else repo_root()
+    path = base / "integrations" / "templates" / rel_path
+    if path.is_file() or not _allow_package_data(root):
+        return path
+    try:
+        from overhaust.resources import packaged_template_path
+    except ImportError:
+        return path
+    packaged = packaged_template_path(rel_path)
+    return packaged if packaged is not None else path
+
+
 def hook_script_path(root: Optional[Path] = None) -> Path:
-    base = root or repo_root()
-    return base / "scripts" / "integrations" / "overhaust_user_prompt_hook.py"
+    return _script_file("overhaust_user_prompt_hook.py", root)
 
 
 def hook_command(root: Optional[Path] = None, python: str = "python3") -> str:
@@ -27,8 +74,18 @@ def hook_command(root: Optional[Path] = None, python: str = "python3") -> str:
 
 
 def _load_template(rel_path: str, root: Optional[Path] = None) -> str:
-    base = root or repo_root()
-    path = base / "integrations" / "templates" / rel_path
+    path = _template_file(rel_path, root)
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
+    if _allow_package_data(root):
+        try:
+            from overhaust.resources import packaged_template_text
+        except ImportError:
+            pass
+        else:
+            text = packaged_template_text(rel_path)
+            if text is not None:
+                return text
     return path.read_text(encoding="utf-8")
 
 
@@ -267,7 +324,7 @@ def install_cursor_rules(
     else:
         path = base / ".cursor" / "rules" / "overhaust-context.mdc"
 
-    src = base / "integrations" / "templates" / "cursor" / "rules" / "overhaust-context.mdc"
+    src = _template_file("cursor/rules/overhaust-context.mdc", base)
     if dry_run:
         return str(path)
 
@@ -315,7 +372,7 @@ def install_continue_rules(
         path = Path(target)
     else:
         path = base / ".continue" / "rules" / "overhaust-context.md"
-    src = base / "integrations" / "templates" / "continue" / "rules" / "overhaust-context.md"
+    src = _template_file("continue/rules/overhaust-context.md", base)
     if dry_run:
         return str(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -345,8 +402,7 @@ def uninstall_continue(
 
 
 def cline_hook_script_path(root: Optional[Path] = None) -> Path:
-    base = root or repo_root()
-    return base / "scripts" / "integrations" / "overhaust_cline_user_prompt_hook.py"
+    return _script_file("overhaust_cline_user_prompt_hook.py", root)
 
 
 def install_cline_hook(

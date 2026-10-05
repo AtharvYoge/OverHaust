@@ -10,7 +10,13 @@ from typing import List
 
 
 def project_root() -> Path:
-    """Repository root (packages/shared -> packages -> root)."""
+    """Directory two levels above this file.
+
+    In a source checkout that is the repository root, and the default SQLite
+    file is ``<root>/data/overhaust_memory.db``. After a wheel install the same
+    walk lands on ``site-packages``. Moving that database into a user data
+    directory is left for a later change; this function is unchanged on purpose.
+    """
     return Path(__file__).resolve().parents[2]
 
 

@@ -24,9 +24,24 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+
+def _ensure_import_path() -> None:
+    """Put the checkout or the installed site-packages on sys.path.
+
+    The checkout script lives at scripts/integrations/<hook>.py (repo root is
+    parents[2]). The wheel copy lives at site-packages/overhaust/hooks/<hook>.py.
+    Walk parents until ``packages`` is found so both layouts import.
+    """
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "packages" / "integrations" / "__init__.py").is_file():
+            entry = str(parent)
+            if entry not in sys.path:
+                sys.path.insert(0, entry)
+            return
+
+
+_ensure_import_path()
 
 from packages.integrations.hook_io import (  # noqa: E402
     format_cursor_hook_output,

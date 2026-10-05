@@ -15,6 +15,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+*.egg-info/
+dist/
+build/
 
 # alpha/v0.1 staging: local benchmark output and databases
 benchmark-runs/
