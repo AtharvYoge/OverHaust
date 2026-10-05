@@ -1,6 +1,22 @@
 """Pytest fixtures — keep embeddings off unless test is marked @pytest.mark.embeddings."""
 import os
+import tempfile
+from pathlib import Path
+
 import pytest
+
+
+def pytest_configure(config):
+    """Keep the import-time MemoryStore off the developer home and checkout DB.
+
+    ``packages.memory.memory_store`` builds a global ``MemoryStore`` at import,
+    which calls ``get_db_path()``. Tests that need the real resolution clear
+    ``OVERHAUST_DB_PATH`` themselves.
+    """
+    if os.environ.get("OVERHAUST_DB_PATH"):
+        return
+    db_dir = Path(tempfile.mkdtemp(prefix="overhaust-pytest-db-"))
+    os.environ["OVERHAUST_DB_PATH"] = str(db_dir / "overhaust_memory.db")
 
 
 @pytest.fixture(autouse=True)
