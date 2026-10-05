@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "overhaust"
+version = "0.1.0a1"
+description = "Local-first memory and context layer for AI coding agents."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Peace Labs Creative" }]
+keywords = ["mcp", "agents", "context"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "mcp==2.0.0",
+    "tiktoken==0.13.0",
+    "pydantic==2.13.4",
+    "requests==2.32.3",
+    "httpx==0.28.1",
+]
+
+[project.optional-dependencies]
+embeddings = ["fastembed==0.6.0"]
+api = [
+    "fastapi==0.141.1",
+    "uvicorn==0.52.3",
+]
+dev = [
+    "pytest==8.3.3",
+    "hatchling>=1.25",
+]
+
+[project.scripts]
+overhaust = "overhaust.cli:main"
+
+[project.urls]
+Repository = "https://github.com/AtharvYoge/OverHaust"
+
+# Wheel contains the importable trees (packages/, services/, overhaust/) plus
+# non-Python assets the connect path needs. Templates and hook scripts stay in
+# their checkout locations; force-include copies them into the wheel so a
+# site-packages install can load them without the git checkout.
+[tool.hatch.build.targets.wheel]
+only-packages = true
+# Default discovery keeps only the directory that matches the project name
+# (`overhaust/`). The import roots `packages` and `services` have to be listed
+# or a wheel install cannot `import packages` / `python -m services.mcp_server.server`.
+packages = ["overhaust", "packages", "services"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"integrations/templates" = "overhaust/templates"
+"scripts/integrations/overhaust_user_prompt_hook.py" = "overhaust/hooks/overhaust_user_prompt_hook.py"
+"scripts/integrations/overhaust_cline_user_prompt_hook.py" = "overhaust/hooks/overhaust_cline_user_prompt_hook.py"

@@ -72,7 +72,7 @@ class FastEmbedProvider:
         except ImportError as exc:
             raise ImportError(
                 "fastembed is required when OVERHAUST_EMBEDDINGS=1. "
-                "Install with: pip install fastembed"
+                "Install with: pip install 'overhaust[embeddings]'"
             ) from exc
         self._model = TextEmbedding(model_name=self._model_id)
         logger.info("Loaded embedding model: %s", self._model_id)
