@@ -124,6 +124,8 @@ def test_hook_script_path_prefers_checkout_file():
         ["integrations", "--help"],
         ["connect", "--help"],
         ["disconnect", "--help"],
+        ["init", "--help"],
+        ["index", "--help"],
     ],
 )
 def test_cli_help_exits_zero(argv):
@@ -143,7 +145,7 @@ def test_python_module_help_exits_zero():
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    for name in ("doctor", "status", "integrations", "connect", "disconnect"):
+    for name in ("doctor", "status", "integrations", "connect", "disconnect", "init", "index"):
         assert name in proc.stdout
 
 
