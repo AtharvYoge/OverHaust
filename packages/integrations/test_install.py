@@ -18,6 +18,7 @@ from packages.integrations.install import (
     install_cursor_hooks,
     install_cursor_mcp,
     install_cursor_rules,
+    uninstall_codex,
 )
 
 
@@ -221,3 +222,106 @@ def test_install_dry_run_no_write(temp_root):
     target = temp_root / "codex.json"
     install_codex(str(target), root=temp_root, dry_run=True)
     assert not target.exists()
+
+
+def _all_commands(data):
+    found = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            command = node.get("command")
+            if isinstance(command, str):
+                found.append(command)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(data)
+    return found
+
+
+def _codex_with_stale_and_user_hooks():
+    """Two stale OverHaust commands, one buried beside a user hook, plus other events."""
+    return {
+        "theme": "keep",
+        "hooks": {
+            "UserPromptSubmit": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": 'python3 "/old/venv/overhaust_user_prompt_hook.py"',
+                            "statusMessage": "OverHaust context",
+                        }
+                    ]
+                },
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": '/other/bin/python "/other/overhaust_user_prompt_hook.py"',
+                        }
+                    ]
+                },
+                {
+                    "hooks": [
+                        {"type": "command", "command": "echo keep-user"},
+                        {
+                            "type": "command",
+                            "command": "python3 /legacy/overhaust_user_prompt_hook.py",
+                        },
+                    ]
+                },
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "/weird/python /not/the/script.py",
+                            "statusMessage": "OverHaust context",
+                        }
+                    ]
+                },
+            ],
+            "Stop": [
+                {"hooks": [{"type": "command", "command": "echo stop-hook"}]}
+            ],
+        },
+    }
+
+
+def test_install_codex_replaces_stale_hooks_and_keeps_user_hooks(temp_root):
+    target = temp_root / "hooks.json"
+    target.write_text(json.dumps(_codex_with_stale_and_user_hooks()), encoding="utf-8")
+    install_codex(str(target), root=temp_root, python="/first/bin/python")
+    install_codex(str(target), root=temp_root, python="/second/bin/python")
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["theme"] == "keep"
+    commands = _all_commands(data)
+    overhaust = [cmd for cmd in commands if "overhaust_user_prompt_hook" in cmd]
+    assert len(overhaust) == 1
+    assert overhaust[0].startswith('/second/bin/python "')
+    assert "echo keep-user" in commands
+    assert "echo stop-hook" in commands
+    blob = json.dumps(data)
+    assert "/first/bin/python" not in blob
+    assert "/old/venv" not in blob
+    assert "/legacy/" not in blob
+    assert "/not/the/script.py" not in blob
+
+
+def test_uninstall_codex_removes_all_stale_overhaust_entries(temp_root):
+    target = temp_root / "hooks.json"
+    target.write_text(json.dumps(_codex_with_stale_and_user_hooks()), encoding="utf-8")
+    removed = uninstall_codex(str(target))
+    assert removed == str(target)
+    data = json.loads(target.read_text(encoding="utf-8"))
+    blob = json.dumps(data)
+    assert "overhaust_user_prompt_hook" not in blob
+    assert "OverHaust context" not in blob
+    assert data["theme"] == "keep"
+    commands = _all_commands(data)
+    assert "echo keep-user" in commands
+    assert "echo stop-hook" in commands
+    assert "/not/the/script.py" not in blob

@@ -159,6 +159,31 @@ def _extract_command(group: Any) -> Optional[str]:
     return None
 
 
+# Script basename, with or without the ``.py`` suffix. Stale entries from
+# another interpreter or venv still contain this name.
+_OVERHAUST_HOOK_SCRIPT = "overhaust_user_prompt_hook"
+# statusMessage written by the Codex/Claude hook template.
+_OVERHAUST_HOOK_STATUS = "OverHaust context"
+
+
+def _is_overhaust_command(command: str) -> bool:
+    return _OVERHAUST_HOOK_SCRIPT in command
+
+
+def _hook_object_is_overhaust(entry: Dict[str, Any]) -> bool:
+    """True for one hook object, not for a parent group that merely contains one.
+
+    Matched by the hook script name inside ``command``, or by the OverHaust
+    status marker. The full command string is not compared, so a different
+    interpreter or install path still counts as the same entry.
+    """
+    command = entry.get("command")
+    if isinstance(command, str) and _is_overhaust_command(command):
+        return True
+    status = entry.get("statusMessage")
+    return isinstance(status, str) and status.strip() == _OVERHAUST_HOOK_STATUS
+
+
 def install_codex(
     target: Optional[str] = None,
     *,
@@ -175,8 +200,13 @@ def install_codex(
         with open(path, encoding="utf-8") as fh:
             existing = json.load(fh)
 
-    merged = dict(existing)
-    merged["hooks"] = _deep_merge_hooks(existing, incoming)
+    # Drop every previous OverHaust hook (any interpreter or path) before
+    # merging, so a second connect replaces the entry instead of appending.
+    existing_hooks = existing.get("hooks") if isinstance(existing.get("hooks"), dict) else {}
+    cleaned = dict(existing)
+    cleaned["hooks"] = _strip_overhaust_hook_commands(existing_hooks)
+    merged = dict(cleaned)
+    merged["hooks"] = _deep_merge_hooks(cleaned, incoming)
     if "description" not in merged and incoming.get("description"):
         merged["description"] = incoming["description"]
 
@@ -228,18 +258,63 @@ def install_claude(
 
 
 def _is_overhaust_hook_entry(entry: Any) -> bool:
-    cmd = _extract_command(entry) or ""
-    return "overhaust_user_prompt_hook" in cmd
+    """True when this node itself is an OverHaust command hook."""
+    return isinstance(entry, dict) and _hook_object_is_overhaust(entry)
+
+
+def _strip_hook_node(entry: Any) -> Any:
+    """Remove OverHaust commands from one hook node.
+
+    A parent group that also contains user commands is kept, with only the
+    OverHaust children removed. A node that is itself an OverHaust command,
+    or a group whose hooks are all OverHaust, is dropped (``None``).
+    """
+    if isinstance(entry, list):
+        kept = []
+        for item in entry:
+            cleaned = _strip_hook_node(item)
+            if cleaned is not None:
+                kept.append(cleaned)
+        return kept
+    if not isinstance(entry, dict):
+        return entry
+
+    nested = entry.get("hooks")
+    if isinstance(nested, list):
+        if not nested:
+            return entry
+        kept_children = []
+        for child in nested:
+            cleaned = _strip_hook_node(child)
+            if cleaned is not None:
+                kept_children.append(cleaned)
+        if not kept_children:
+            return None
+        updated = dict(entry)
+        if _hook_object_is_overhaust(entry):
+            updated.pop("command", None)
+            if updated.get("statusMessage") == _OVERHAUST_HOOK_STATUS:
+                updated.pop("statusMessage", None)
+        updated["hooks"] = kept_children
+        return updated
+
+    if _hook_object_is_overhaust(entry):
+        return None
+    return entry
 
 
 def _strip_overhaust_hook_commands(hooks: Dict[str, Any]) -> Dict[str, Any]:
-    """Remove OverHaust injection commands; keep unrelated third-party hooks."""
+    """Remove OverHaust injection commands; keep unrelated third-party hooks.
+
+    Identification uses the hook script name (``overhaust_user_prompt_hook.py``)
+    or the OverHaust status marker, so stale interpreter paths are included.
+    """
     stripped: Dict[str, Any] = {}
     for event, groups in hooks.items():
         if not isinstance(groups, list):
             stripped[event] = groups
             continue
-        filtered = [group for group in groups if not _is_overhaust_hook_entry(group)]
+        filtered = _strip_hook_node(groups)
         if filtered:
             stripped[event] = filtered
     return stripped

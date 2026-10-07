@@ -163,7 +163,55 @@ def test_connect_writes_sys_executable_and_honors_python_override(isolated, caps
         for group in hooks["hooks"]["UserPromptSubmit"]
         for hook in group["hooks"]
     ]
-    assert any(command.startswith(f'{override} "') for command in commands)
+    overhaust = [command for command in commands if "overhaust_user_prompt_hook" in command]
+    assert len(overhaust) == 1
+    assert overhaust[0].startswith(f'{override} "')
+
+
+def test_connect_codex_twice_replaces_hook_and_disconnect_clears_all(isolated, capsys):
+    from overhaust.cli import main
+
+    home, _project = isolated
+    assert main(["connect", "codex", "-y", "--python", "/old/venv/bin/python"]) == 0
+    capsys.readouterr()
+    hooks_path = home / ".codex" / "hooks.json"
+    data = json.loads(hooks_path.read_text(encoding="utf-8"))
+    data["hooks"]["UserPromptSubmit"].extend([
+        {"hooks": [{"type": "command", "command": "echo keep-user-hook"}]},
+        {
+            "hooks": [
+                {"type": "command", "command": "echo also-keep"},
+                {
+                    "type": "command",
+                    "command": '/stale/python "/stale/overhaust_user_prompt_hook.py"',
+                },
+            ]
+        },
+    ])
+    hooks_path.write_text(json.dumps(data), encoding="utf-8")
+
+    assert main(["connect", "codex", "-y", "--python", "/new/venv/bin/python"]) == 0
+    capsys.readouterr()
+    data = json.loads(hooks_path.read_text(encoding="utf-8"))
+    commands = [
+        hook["command"]
+        for group in data["hooks"]["UserPromptSubmit"]
+        for hook in group["hooks"]
+    ]
+    overhaust = [command for command in commands if "overhaust_user_prompt_hook" in command]
+    assert overhaust == [command for command in overhaust if command.startswith('/new/venv/bin/python "')]
+    assert len(overhaust) == 1
+    assert "echo keep-user-hook" in commands
+    assert "echo also-keep" in commands
+    assert not any("/old/venv" in command or "/stale/" in command for command in commands)
+
+    assert main(["disconnect", "codex", "-y"]) == 0
+    capsys.readouterr()
+    data = json.loads(hooks_path.read_text(encoding="utf-8"))
+    blob = json.dumps(data)
+    assert "overhaust_user_prompt_hook" not in blob
+    assert "echo keep-user-hook" in blob
+    assert "echo also-keep" in blob
 
 
 def test_disconnect_positional_dry_run_leaves_files(isolated, capsys):
