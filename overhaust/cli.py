@@ -2,6 +2,8 @@
 """
 OverHaust unified CLI.
 
+  overhaust init          register the current repository and index it
+  overhaust index         re-index the current repository
   overhaust doctor        host integration diagnostics (composed via the manager)
   overhaust status        core health + projects + connected hosts
   overhaust integrations  list adapters and their lifecycle state
@@ -10,6 +12,8 @@ OverHaust unified CLI.
 
 The CLI never touches host configuration itself; every host-specific
 action is delegated to the adapter registry via IntegrationManager.
+``init`` and ``index`` delegate indexing to project_lifecycle and do not
+reimplement it.
 """
 
 from __future__ import annotations
@@ -155,11 +159,69 @@ def build_parser() -> argparse.ArgumentParser:
     p_dis.add_argument("-y", "--yes", action="store_true", help="do not prompt")
     p_dis.add_argument("--dry-run", action="store_true")
 
+    _add_project_command(
+        sub,
+        "init",
+        help_="register this repository and index it",
+        description=(
+            "Detect the git repository root (or use the working directory), "
+            "register it, and index it. Re-running refreshes the index."
+        ),
+        fn=cmd_init,
+    )
+    _add_project_command(
+        sub,
+        "index",
+        help_="re-index the current repository",
+        description=(
+            "Re-index the project for the working directory, or for "
+            "--root / --project-id. Uses the same indexing path as init."
+        ),
+        fn=cmd_index,
+    )
+
     return parser
+
+
+def _add_project_command(sub, name: str, *, help_: str, description: str, fn) -> None:
+    parser = sub.add_parser(name, help=help_, description=description)
+    parser.add_argument(
+        "--project-id",
+        default=None,
+        help="stable project id (default: folder name, or the id already registered at this root)",
+    )
+    parser.add_argument(
+        "--root",
+        default=None,
+        help="project root (default: walk up from the working directory for .git, else cwd)",
+    )
+    parser.add_argument("--name", default="", help="human-readable project name")
+    parser.add_argument("--description", default="", help="optional description")
+    parser.add_argument(
+        "--force-full",
+        action="store_true",
+        help="force a full reindex instead of an incremental sync",
+    )
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.set_defaults(fn=fn, needs_manager=False)
+
+
+def cmd_init(args) -> int:
+    from overhaust.project_commands import execute
+
+    return execute(args, kind="init")
+
+
+def cmd_index(args) -> int:
+    from overhaust.project_commands import execute
+
+    return execute(args, kind="index")
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    if not getattr(args, "needs_manager", True):
+        return args.fn(args)
     mgr = IntegrationManager(probe_emission=args.probe_emission)
     return args.fn(args, mgr)
 
