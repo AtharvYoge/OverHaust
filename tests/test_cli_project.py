@@ -77,7 +77,7 @@ def test_init_detects_git_root_and_default_project_id(monkeypatch, tmp_path, cap
     assert "files indexed: 2" in out
     assert f"root: {repo.resolve()}" in out
     assert "db: " in out
-    assert "Next: overhaust connect --host cursor" in out
+    assert "Next: overhaust connect cursor" in out
     assert "site-packages" not in out
 
 
@@ -136,7 +136,7 @@ def test_init_rerun_refreshes_registered_project(monkeypatch, tmp_path, capsys):
     assert "Refreshed refresh-custom-id" in out
     assert "project id: refresh-custom-id" in out
     assert "mode: unchanged" in out
-    assert "Next: overhaust connect --host cursor" in out
+    assert "Next: overhaust connect cursor" in out
 
 
 def test_index_refreshes_new_file(monkeypatch, tmp_path, capsys):
@@ -290,7 +290,7 @@ def test_init_json_includes_db_path(monkeypatch, tmp_path, capsys):
     assert payload["project_id"] == "json-summary-app"
     assert payload["file_count"] == 2
     assert payload["db_path"] == get_db_path()
-    assert payload["next"] == "overhaust connect --host cursor"
+    assert payload["next"] == "overhaust connect cursor"
     assert Path(payload["db_path"]).name == "overhaust_memory.db"
 
 

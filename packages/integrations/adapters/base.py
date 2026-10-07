@@ -35,8 +35,12 @@ class IntegrationAdapter(Protocol):
     def capabilities(self, environment: Optional[HostEnvironment] = None) -> HostCapabilities:
         """Static/runtime capability flags for this adapter."""
 
-    def install(self, *, root=None, python: str = "python3", dry_run: bool = False) -> List[str]:
-        """Configure this host's native integration; return written paths."""
+    def install(self, *, root=None, python: Optional[str] = None, dry_run: bool = False) -> List[str]:
+        """Configure this host's native integration; return written paths.
+
+        ``python`` is the interpreter written into generated config. None
+        means the absolute ``sys.executable`` of this environment.
+        """
 
     def verify(self, environment: Optional[HostEnvironment] = None) -> IntegrationStatus:
         """Inspect configuration / trust without driving the host UI."""

@@ -7,8 +7,20 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+
+def resolve_python(python: Optional[str] = None) -> str:
+    """Interpreter written into generated host config.
+
+    Defaults to the absolute ``sys.executable`` of the environment running
+    OverHaust. ``--python`` (or an explicit argument) overrides that.
+    """
+    if python:
+        return python
+    return sys.executable
 
 
 def repo_root() -> Path:
@@ -68,9 +80,9 @@ def hook_script_path(root: Optional[Path] = None) -> Path:
     return _script_file("overhaust_user_prompt_hook.py", root)
 
 
-def hook_command(root: Optional[Path] = None, python: str = "python3") -> str:
+def hook_command(root: Optional[Path] = None, python: Optional[str] = None) -> str:
     script = hook_script_path(root)
-    return f'{python} "{script}"'
+    return f'{resolve_python(python)} "{script}"'
 
 
 def _load_template(rel_path: str, root: Optional[Path] = None) -> str:
@@ -89,7 +101,8 @@ def _load_template(rel_path: str, root: Optional[Path] = None) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _substitute_placeholders(value: Any, root: Path, python: str = "python3") -> Any:
+def _substitute_placeholders(value: Any, root: Path, python: Optional[str] = None) -> Any:
+    python = resolve_python(python)
     command = hook_command(root, python)
     repo = str(root)
 
@@ -106,7 +119,7 @@ def _substitute_placeholders(value: Any, root: Path, python: str = "python3") ->
     return value
 
 
-def _load_rendered_template(rel_path: str, root: Path, python: str = "python3") -> Dict[str, Any]:
+def _load_rendered_template(rel_path: str, root: Path, python: Optional[str] = None) -> Dict[str, Any]:
     raw = json.loads(_load_template(rel_path, root))
     rendered = _substitute_placeholders(raw, root, python)
     assert isinstance(rendered, dict)
@@ -150,7 +163,7 @@ def install_codex(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     base = root or repo_root()
@@ -181,7 +194,7 @@ def install_claude(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     project_local: bool = False,
     dry_run: bool = False,
 ) -> str:
@@ -236,7 +249,7 @@ def install_cursor_hooks(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     project_local: bool = True,
     dry_run: bool = False,
 ) -> str:
@@ -285,7 +298,7 @@ def install_cursor_mcp(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     base = root or repo_root()
@@ -337,11 +350,12 @@ def install_continue_mcp(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     """Write Continue workspace MCP YAML under .continue/mcpServers/."""
     base = root or repo_root()
+    python = resolve_python(python)
     if target:
         path = Path(target)
     else:
@@ -409,11 +423,12 @@ def install_cline_hook(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     """Install project-local Cline UserPromptSubmit wrapper (contextModification)."""
     base = root or repo_root()
+    python = resolve_python(python)
     if target:
         path = Path(target)
     else:
@@ -507,12 +522,13 @@ def install_agent(
     agent: str,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> List[str]:
     """Install integration for one host adapter; returns list of written paths."""
     from packages.integrations.adapters.registry import get_adapter, list_adapters
 
+    python = resolve_python(python)
     if agent == "all":
         written: List[str] = []
         for adapter in list_adapters():

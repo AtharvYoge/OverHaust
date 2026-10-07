@@ -7,7 +7,7 @@ OverHaust unified CLI.
   overhaust doctor        host integration diagnostics (composed via the manager)
   overhaust status        core health + projects + connected hosts
   overhaust integrations  list adapters and their lifecycle state
-  overhaust connect       install OverHaust into detected hosts (adapter.install)
+  overhaust connect       install OverHaust into a host (overhaust connect cursor)
   overhaust disconnect    remove OverHaust-owned host config (adapter.uninstall)
 
 The CLI never touches host configuration itself; every host-specific
@@ -34,6 +34,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from packages.integrations.doctor import format_doctor_report, run_doctor  # noqa: E402
+from packages.integrations.install import resolve_python  # noqa: E402
 from packages.integrations.manager import (  # noqa: E402
     IntegrationManager,
     format_connect,
@@ -78,19 +79,34 @@ def cmd_integrations(args, mgr: IntegrationManager) -> int:
     return 0
 
 
+def _selected_hosts(args) -> Optional[List[str]]:
+    """Merge repeatable ``--host`` with positional host names.
+
+    ``overhaust connect cursor`` and ``overhaust connect --host cursor``
+    select the same adapter. Both may be combined.
+    """
+    selected: List[str] = []
+    for host in list(getattr(args, "adapters", None) or []):
+        if host not in selected:
+            selected.append(host)
+    for host in list(getattr(args, "hosts", None) or []):
+        if host not in selected:
+            selected.append(host)
+    return selected or None
+
+
 def cmd_connect(args, mgr: IntegrationManager) -> int:
     records = mgr.discover()
     if not args.json:
         print(format_integrations(records), end="")
 
-    if args.adapters:
-        targets: Optional[List[str]] = list(args.adapters)
-    else:
+    targets = _selected_hosts(args)
+    if targets is None:
         detected = [r.adapter_id for r in records if r.detected]
         if not detected:
             if not args.json:
                 print("\nNo AI environments detected. Nothing to connect.")
-                print("Use --host <adapter-id> to force a specific host.")
+                print("Pass a host, for example: overhaust connect cursor")
             else:
                 print(json.dumps({"connected": [], "reason": "no hosts detected"}))
             return 0
@@ -102,17 +118,21 @@ def cmd_connect(args, mgr: IntegrationManager) -> int:
     outcomes = mgr.connect(
         targets,
         root=ROOT,
-        python=args.python,
+        python=resolve_python(args.python),
         dry_run=args.dry_run,
         only_detected=False,
     )
-    _emit([o.to_dict() for o in outcomes], args.json, format_connect(outcomes))
+    _emit(
+        [o.to_dict() for o in outcomes],
+        args.json,
+        format_connect(outcomes, dry_run=args.dry_run),
+    )
     bad = any(o.error for o in outcomes)
     return 1 if bad else 0
 
 
 def cmd_disconnect(args, mgr: IntegrationManager) -> int:
-    targets: Optional[Sequence[str]] = args.adapters or None
+    targets: Optional[Sequence[str]] = _selected_hosts(args)
     if targets is None and not args.json and not _confirm(
         "Remove OverHaust configuration from all hosts?", assume_yes=args.yes
     ):
@@ -150,14 +170,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_int = add("integrations", "list adapters and state", cmd_integrations)
     p_int.add_argument("-v", "--verbose", action="store_true")
 
-    p_con = add("connect", "connect detected hosts", cmd_connect)
+    p_con = add("connect", "connect a host (overhaust connect cursor)", cmd_connect)
+    p_con.add_argument(
+        "hosts",
+        nargs="*",
+        metavar="HOST",
+        help="host to connect (e.g. cursor, codex); same as --host",
+    )
     p_con.add_argument("-y", "--yes", action="store_true", help="do not prompt")
-    p_con.add_argument("--dry-run", action="store_true")
-    p_con.add_argument("--python", default="python3")
+    p_con.add_argument("--dry-run", action="store_true", help="print paths only; do not write")
+    p_con.add_argument(
+        "--python",
+        default=None,
+        help="interpreter written into host config (default: this Python)",
+    )
 
     p_dis = add("disconnect", "remove OverHaust-owned host config", cmd_disconnect)
+    p_dis.add_argument(
+        "hosts",
+        nargs="*",
+        metavar="HOST",
+        help="host to disconnect (e.g. cursor, codex); same as --host",
+    )
     p_dis.add_argument("-y", "--yes", action="store_true", help="do not prompt")
-    p_dis.add_argument("--dry-run", action="store_true")
+    p_dis.add_argument("--dry-run", action="store_true", help="print paths only; do not write")
 
     _add_project_command(
         sub,

@@ -65,7 +65,7 @@ def test_clean_install_init_indexes_into_user_data_dir(tmp_path):
     assert "files indexed: 3" in init.stdout
     assert f"root: {repo.resolve()}" in init.stdout
     assert str(expected) in init.stdout
-    assert "Next: overhaust connect --host cursor" in init.stdout
+    assert "Next: overhaust connect cursor" in init.stdout
     assert "site-packages" not in init.stdout
     assert expected.is_file()
     assert legacy.exists() == legacy_before
