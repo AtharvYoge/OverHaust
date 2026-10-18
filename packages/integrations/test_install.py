@@ -112,6 +112,20 @@ def test_hook_command_uses_absolute_path(temp_root):
     assert str(hook_script_path(temp_root)) in cmd
 
 
+def test_hook_command_quotes_python_path_with_spaces(temp_root):
+    import shlex
+
+    python = "/opt/OverHaust Python/bin/python"
+    cmd = hook_command(temp_root, python=python)
+    assert shlex.split(cmd) == [python, str(hook_script_path(temp_root))]
+
+    target = temp_root / "hooks.json"
+    install_codex(str(target), root=temp_root, python=python)
+    written = json.loads(target.read_text(encoding="utf-8"))
+    command = written["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+    assert shlex.split(command) == [python, str(hook_script_path(temp_root))]
+
+
 def test_repo_root_points_at_monorepo():
     from packages.integrations.install import repo_root
 

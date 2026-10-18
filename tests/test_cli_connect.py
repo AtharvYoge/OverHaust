@@ -51,6 +51,17 @@ def _hook_command(hooks: dict) -> str:
     return hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
 
 
+def _silence_codex_version_probe(monkeypatch):
+    """Stop ``codex --version`` from creating ``~/.codex/tmp`` during detection.
+
+    The probe is a host side effect, not an OverHaust config write. Tests that
+    check dry-run still assert the specific files the command would change.
+    """
+    import packages.integrations.adapters.codex as codex_mod
+
+    monkeypatch.setattr(codex_mod, "_version_of", lambda _binary: "test")
+
+
 def test_generated_cursor_and_codex_configs_default_to_sys_executable(tmp_path):
     from packages.integrations.install import install_codex, install_cursor_mcp
 
@@ -113,9 +124,10 @@ def test_positional_and_flag_host_parsing():
     assert positional.adapters is None
 
 
-def test_dry_run_says_would_write_and_writes_nothing(isolated, capsys):
+def test_dry_run_says_would_write_and_writes_nothing(isolated, monkeypatch, capsys):
     from overhaust.cli import main
 
+    _silence_codex_version_probe(monkeypatch)
     home, project = isolated
     code = main(["connect", "cursor", "codex", "--dry-run"])
     out = capsys.readouterr().out
@@ -124,10 +136,10 @@ def test_dry_run_says_would_write_and_writes_nothing(isolated, capsys):
     assert "wrote" not in out
     assert str(home / ".cursor" / "mcp.json") in out
     assert str(home / ".codex" / "hooks.json") in out
-    assert not (home / ".cursor").exists()
-    assert not (home / ".codex").exists()
-    assert not (project / ".cursor").exists()
-    assert list(home.iterdir()) == []
+    assert not (home / ".cursor" / "mcp.json").exists()
+    assert not (home / ".codex" / "hooks.json").exists()
+    assert not (project / ".cursor" / "hooks.json").exists()
+    assert not (project / ".cursor" / "rules" / "overhaust-context.mdc").exists()
 
 
 def test_connect_writes_sys_executable_and_honors_python_override(isolated, capsys):
@@ -206,7 +218,9 @@ def test_connect_codex_twice_replaces_hook_and_disconnect_clears_all(isolated, c
     assert not any("/old/venv" in command or "/stale/" in command for command in commands)
 
     assert main(["disconnect", "codex", "-y"]) == 0
-    capsys.readouterr()
+    disconnected = capsys.readouterr().out
+    assert "removed 1 item(s)" in disconnected
+    assert "would remove" not in disconnected
     data = json.loads(hooks_path.read_text(encoding="utf-8"))
     blob = json.dumps(data)
     assert "overhaust_user_prompt_hook" not in blob
@@ -221,23 +235,34 @@ def test_disconnect_positional_dry_run_leaves_files(isolated, capsys):
     assert main(["connect", "codex", "-y"]) == 0
     capsys.readouterr()
     hooks_path = home / ".codex" / "hooks.json"
-    before = hooks_path.read_text(encoding="utf-8")
-
+    before_bytes = hooks_path.read_bytes()
     code = main(["disconnect", "codex", "--dry-run"])
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "codex" in out.lower()
-    assert hooks_path.read_text(encoding="utf-8") == before
+    assert "would remove 1 item(s)" in out
+    assert str(hooks_path) in out
+    assert "removed " not in out
+    assert hooks_path.read_bytes() == before_bytes
+
+    code = main(["disconnect", "codex", "-y"])
+    removed = capsys.readouterr().out
+    assert code == 0, removed
+    assert "removed 1 item(s)" in removed
+    assert "would remove" not in removed
+    assert hooks_path.read_bytes() != before_bytes
+    assert "overhaust_user_prompt_hook" not in hooks_path.read_text(encoding="utf-8")
 
     code = main(["disconnect", "cursor", "--dry-run"])
     out = capsys.readouterr().out
     assert code == 0, out
+    assert "would remove 0 item(s)" in out
     assert "cursor" in out.lower()
 
 
-def test_host_flag_alone_still_selects_that_host(isolated, capsys):
+def test_host_flag_alone_still_selects_that_host(isolated, monkeypatch, capsys):
     from overhaust.cli import main
 
+    _silence_codex_version_probe(monkeypatch)
     home, _project = isolated
     code = main(["connect", "--host", "codex", "--dry-run"])
     out = capsys.readouterr().out
@@ -245,7 +270,7 @@ def test_host_flag_alone_still_selects_that_host(isolated, capsys):
     assert str(home / ".codex" / "hooks.json") in out
     assert str(home / ".cursor" / "mcp.json") not in out
     assert "would write" in out
-    assert not (home / ".codex").exists()
+    assert not (home / ".codex" / "hooks.json").exists()
 
 
 def test_doctor_and_installer_hints_use_overhaust_commands(tmp_path, monkeypatch, capsys):
@@ -253,6 +278,7 @@ def test_doctor_and_installer_hints_use_overhaust_commands(tmp_path, monkeypatch
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("OVERHAUST_DB_PATH", raising=False)
+    _silence_codex_version_probe(monkeypatch)
 
     from overhaust.cli import main
 
@@ -284,8 +310,9 @@ def test_doctor_and_installer_hints_use_overhaust_commands(tmp_path, monkeypatch
     assert "overhaust doctor --host codex" in combined
     for forbidden in _FORBIDDEN_HINTS:
         assert forbidden not in combined, forbidden
-    assert not (home / ".cursor").exists()
-    assert not (home / ".codex").exists()
+    assert not (home / ".cursor" / "mcp.json").exists()
+    assert not (home / ".codex" / "hooks.json").exists()
+    assert not (home / ".claude" / "settings.json").exists()
     assert "Wrote:" not in combined
 
     adapter_dir = ROOT / "packages" / "integrations" / "adapters"

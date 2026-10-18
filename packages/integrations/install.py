@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -81,8 +82,13 @@ def hook_script_path(root: Optional[Path] = None) -> Path:
 
 
 def hook_command(root: Optional[Path] = None, python: Optional[str] = None) -> str:
+    """Shell command for a UserPromptSubmit hook.
+
+    The interpreter is shell-quoted so an absolute path that contains spaces
+    stays one argument. The script path keeps its existing double quotes.
+    """
     script = hook_script_path(root)
-    return f'{resolve_python(python)} "{script}"'
+    return f'{shlex.quote(resolve_python(python))} "{script}"'
 
 
 def _load_template(rel_path: str, root: Optional[Path] = None) -> str:

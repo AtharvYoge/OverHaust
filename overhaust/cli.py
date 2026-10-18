@@ -139,7 +139,11 @@ def cmd_disconnect(args, mgr: IntegrationManager) -> int:
         print("Aborted.")
         return 2
     outcomes = mgr.disconnect(targets, dry_run=args.dry_run)
-    _emit([o.to_dict() for o in outcomes], args.json, format_disconnect(outcomes))
+    _emit(
+        [o.to_dict() for o in outcomes],
+        args.json,
+        format_disconnect(outcomes, dry_run=args.dry_run),
+    )
     return 1 if any(o.error for o in outcomes) else 0
 
 

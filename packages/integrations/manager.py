@@ -607,13 +607,14 @@ def format_connect(outcomes: Sequence[ConnectOutcome], *, dry_run: bool = False)
     return "\n".join(lines) + "\n"
 
 
-def format_disconnect(outcomes: Sequence[DisconnectOutcome]) -> str:
+def format_disconnect(outcomes: Sequence[DisconnectOutcome], *, dry_run: bool = False) -> str:
     lines = ["", "Disconnect results:", ""]
+    verb = "would remove" if dry_run else "removed"
     for o in outcomes:
         if o.error:
             lines.append(f"  ✗ {o.product:<12} {o.error}")
             continue
-        lines.append(f"  ✓ {o.product:<12} removed {len(o.removed)} item(s)")
+        lines.append(f"  ✓ {o.product:<12} {verb} {len(o.removed)} item(s)")
         for p in o.removed:
             lines.append(f"      {p}")
         if o.note:
