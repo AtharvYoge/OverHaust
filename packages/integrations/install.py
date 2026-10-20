@@ -331,6 +331,11 @@ def _strip_overhaust_hook_commands(hooks: Dict[str, Any]) -> Dict[str, Any]:
 CURSOR_RULE_FILENAME = "overhaust-context.mdc"
 _MCP_SERVER_NAME = "overhaust"
 _ABSENT = object()
+# Distinctive sentence from the Cursor hooks template. A hooks file that
+# carries this description and no user commands is OverHaust's file.
+_CURSOR_HOOK_DESCRIPTION_MARK = "beforeSubmitPrompt is not a model-injection path"
+_CURSOR_HOOK_OWNED_KEYS = {"version", "description", "hooks"}
+_CURSOR_PROJECT_STATE = "cursor-project.json"
 
 
 def cursor_rule_path(project: Path) -> Path:
@@ -346,17 +351,135 @@ def _absolute_directory(path: Path) -> Path:
     return Path(path).expanduser().resolve()
 
 
-def _cursor_destination(root: Path, project: Optional[Path]) -> Path:
-    """Directory that receives project-local Cursor files.
+def _is_within(child: Path, parent: Path) -> bool:
+    """True when ``child`` is ``parent`` or a directory inside it."""
+    try:
+        Path(child).resolve().relative_to(Path(parent).resolve())
+    except (OSError, ValueError):
+        return False
+    return True
 
-    ``root`` stays the package/checkout used for templates and PYTHONPATH.
-    ``project`` is the user's repository. When it is omitted, low-level
-    helpers keep the historical behavior of writing next to ``root`` so
-    fixture checkouts that pass only ``root`` still work.
+
+def _reject_unsafe_cursor_project(project: Path) -> Path:
+    """Refuse the home directory and anything inside ``~/.cursor``.
+
+    Project rules and hooks are written under ``<project>/.cursor``. Using
+    the home directory would overwrite ``~/.cursor/hooks.json`` and
+    ``~/.cursor/rules``.
     """
-    if project is not None:
-        return _absolute_directory(project)
-    return _absolute_directory(root)
+    root = _absolute_directory(project)
+    home = Path.home().resolve()
+    cursor_dir = (home / ".cursor").resolve()
+    if root == home or root == cursor_dir or _is_within(root, cursor_dir):
+        raise ValueError(
+            f"refusing to use {root} as the Cursor project: "
+            "it is the home directory or inside ~/.cursor. "
+            "Pass --project with the repository to connect."
+        )
+    return root
+
+
+def _refuse_cursor_global_project_file(path: Path) -> None:
+    """Block writes of project hooks or rules into the user-global Cursor dir."""
+    cursor_dir = (Path.home() / ".cursor").resolve()
+    try:
+        resolved = Path(path).expanduser().resolve()
+    except OSError:
+        resolved = Path(os.path.expanduser(str(path)))
+    rules = cursor_dir / "rules"
+    if resolved == cursor_dir / "hooks.json" or resolved == rules or _is_within(resolved, rules):
+        raise ValueError(
+            f"refusing to write {resolved}: Cursor project files must not be written "
+            "under ~/.cursor. Pass --project with the repository to connect."
+        )
+
+
+def _cursor_destination(project: Optional[Path]) -> Path:
+    """User project that receives Cursor rules and hooks.
+
+    A project is required. The package root is not a fallback destination.
+    """
+    if project is None or not str(project).strip():
+        raise ValueError(
+            "Cursor project is required. Pass --project with the repository to connect."
+        )
+    return _reject_unsafe_cursor_project(Path(project))
+
+
+def cursor_project_state_path() -> Path:
+    """Record of the project last connected for Cursor, under ``~/.overhaust``."""
+    return Path.home() / ".overhaust" / _CURSOR_PROJECT_STATE
+
+
+def read_cursor_project_path() -> Optional[Path]:
+    path = cursor_project_state_path()
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("project")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return Path(raw)
+
+
+def record_cursor_project(project: Path) -> None:
+    _write_json(cursor_project_state_path(), {"project": str(_absolute_directory(project))})
+
+
+def forget_cursor_project(project: Path) -> None:
+    recorded = read_cursor_project_path()
+    if recorded is None:
+        return
+    try:
+        same = recorded.expanduser().resolve() == Path(project).expanduser().resolve()
+    except OSError:
+        same = os.path.abspath(os.path.expanduser(str(recorded))) == os.path.abspath(
+            os.path.expanduser(str(project))
+        )
+    if same:
+        cursor_project_state_path().unlink(missing_ok=True)
+
+
+def resolve_cursor_project(
+    project: Optional[object] = None,
+    *,
+    cwd: Optional[Path] = None,
+    use_recorded: bool = False,
+) -> Path:
+    """Resolve the Cursor project, refusing home and ``~/.cursor``.
+
+    ``--project`` wins. Disconnect with no ``--project`` uses the path
+    recorded at connect time so a later working directory does not retarget
+    the cleanup. Otherwise the git root (or the working directory) is used.
+    """
+    from overhaust.project_commands import resolve_root
+
+    explicit = project is not None and str(project).strip()
+    if use_recorded and not explicit:
+        recorded = read_cursor_project_path()
+        if recorded is not None:
+            return _reject_unsafe_cursor_project(recorded)
+    start = Path(cwd) if cwd is not None else Path.cwd()
+    if not explicit:
+        try:
+            start_resolved = start.expanduser().resolve()
+        except OSError as exc:
+            detail = exc.strerror or str(exc)
+            raise ValueError(f"cannot resolve the working directory: {detail}") from exc
+        home = Path.home().resolve()
+        if start_resolved == home and not (start_resolved / ".git").exists():
+            raise ValueError(
+                "refusing to use the home directory as the Cursor project "
+                "(no git root, and the working directory is home). "
+                "Pass --project with the repository to connect."
+            )
+    root = resolve_root(str(project).strip() if explicit else None, cwd=start)
+    return _reject_unsafe_cursor_project(root)
 
 
 def _render_cursor_rule(template: str, project: Path) -> str:
@@ -458,11 +581,28 @@ def read_overhaust_mcp_entry(path: Path) -> tuple:
 
 
 def _write_json(path: Path, data: Dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Atomically replace JSON, keeping the previous mode and any symlink.
+
+    ``os.replace`` on a symlink path replaces the link itself. When ``path``
+    is a symlink, the bytes are written to the resolved target so the link
+    stays a link. An existing file's mode is copied onto the temporary file
+    before that replace.
+    """
+    destination = Path(path)
+    if destination.is_symlink():
+        destination = Path(os.path.realpath(destination))
+    destination.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    temporary = path.with_name(path.name + ".tmp")
+    temporary = destination.with_name(destination.name + ".tmp")
     temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        if destination.exists():
+            shutil.copymode(destination, temporary)
+        os.replace(temporary, destination)
+    except Exception:
+        if temporary.exists():
+            temporary.unlink()
+        raise
 
 
 def _load_json_object(path: Path) -> Dict[str, Any]:
@@ -478,7 +618,7 @@ def _load_json_object(path: Path) -> Dict[str, Any]:
     return data
 
 
-def _mcp_backup_path(path: Path) -> Path:
+def _timestamped_backup_path(path: Path) -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     candidate = path.with_name(f"{path.name}.bak.{stamp}")
     index = 0
@@ -554,13 +694,16 @@ def install_cursor_hooks(
     under the package install root.
     """
     package = root or repo_root()
-    destination = _cursor_destination(package, project)
     if target:
         path = target
-    elif project_local:
-        path = str(cursor_hooks_path(destination))
+    elif not project_local:
+        raise ValueError(
+            "refusing to write ~/.cursor/hooks.json. "
+            "Pass --project with the repository to connect."
+        )
     else:
-        path = os.path.expanduser("~/.cursor/hooks.json")
+        path = str(cursor_hooks_path(_cursor_destination(project)))
+    _refuse_cursor_global_project_file(Path(path))
 
     incoming = _load_rendered_template("cursor/hooks.json", package, python)
 
@@ -645,7 +788,7 @@ def install_cursor_mcp(
         return str(path)
 
     if old_entry is not _ABSENT:
-        backup = _mcp_backup_path(path)
+        backup = _timestamped_backup_path(path)
         if dry_run:
             _notice_mcp_replace(path, old_entry, new_entry, dry_run=True, backup=backup)
             return str(path)
@@ -662,6 +805,16 @@ def install_cursor_mcp(
     return str(path)
 
 
+def _notice_rule_replace(path: Path, *, dry_run: bool, backup: Path) -> None:
+    action = "would replace" if dry_run else "replacing"
+    lines = [f"Warning: {action} existing Cursor rule {path}"]
+    if dry_run:
+        lines.append(f"  would back up to {backup}")
+    else:
+        lines.append(f"  backup: {backup}")
+    print("\n".join(lines), file=sys.stderr)
+
+
 def install_cursor_rules(
     target: Optional[str] = None,
     *,
@@ -669,23 +822,41 @@ def install_cursor_rules(
     dry_run: bool = False,
     project: Optional[Path] = None,
 ) -> str:
-    """Write the alwaysApply rule into the user's project, not the install root."""
+    """Write the alwaysApply rule into the user's project, not the install root.
+
+    A differing existing rule is copied to a timestamped backup first, and a
+    warning is printed. Identical bytes are left untouched.
+    """
     package = root or repo_root()
-    destination = _cursor_destination(package, project)
+    destination = _cursor_destination(project)
     if target:
         path = Path(target)
     else:
         path = cursor_rule_path(destination)
+    _refuse_cursor_global_project_file(path)
 
     rendered = _render_cursor_rule(
         _load_template("cursor/rules/overhaust-context.mdc", package),
         destination,
     )
-    if dry_run:
+    if not rendered.endswith("\n"):
+        rendered += "\n"
+    new_bytes = rendered.encode("utf-8")
+    if path.is_file():
+        current = path.read_bytes()
+        if current == new_bytes:
+            return str(path)
+        backup = _timestamped_backup_path(path)
+        if dry_run:
+            _notice_rule_replace(path, dry_run=True, backup=backup)
+            return str(path)
+        shutil.copy2(path, backup)
+        _notice_rule_replace(path, dry_run=False, backup=backup)
+    elif dry_run:
         return str(path)
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(rendered if rendered.endswith("\n") else rendered + "\n", encoding="utf-8")
+    path.write_text(rendered, encoding="utf-8")
     return str(path)
 
 
@@ -721,26 +892,100 @@ def uninstall_cursor_mcp(
     return str(path)
 
 
+def _cursor_hooks_only_overhaust(data: Dict[str, Any]) -> bool:
+    """True when the hooks file has no user commands or extra settings."""
+    if set(data) - _CURSOR_HOOK_OWNED_KEYS:
+        return False
+    hooks = data.get("hooks") or {}
+    if not isinstance(hooks, dict):
+        return False
+    if _strip_overhaust_hook_commands(hooks):
+        return False
+    description = data.get("description", "")
+    if isinstance(description, str) and _CURSOR_HOOK_DESCRIPTION_MARK in description:
+        return True
+    return bool(hooks)
+
+
+def uninstall_cursor_hooks(
+    project: Path,
+    *,
+    dry_run: bool = False,
+) -> Optional[str]:
+    """Drop OverHaust hook entries. Delete the file when nothing user-owned remains.
+
+    Invalid JSON is left byte-identical. A file that still has user commands
+    is rewritten with only those commands.
+    """
+    path = cursor_hooks_path(_absolute_directory(project))
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    stripped = _strip_overhaust_hook_commands(hooks)
+    if _cursor_hooks_only_overhaust(data):
+        if not dry_run:
+            path.unlink()
+        return str(path)
+    if stripped == hooks:
+        return None
+    if dry_run:
+        return str(path)
+    updated = dict(data)
+    updated["hooks"] = stripped
+    _write_json(path, updated)
+    return str(path)
+
+
+def _remove_dir_if_empty(directory: Path, *, dry_run: bool) -> Optional[str]:
+    if not directory.is_dir():
+        return None
+    try:
+        if any(directory.iterdir()):
+            return None
+    except OSError:
+        return None
+    if not dry_run:
+        directory.rmdir()
+    return str(directory)
+
+
 def uninstall_cursor(
     *,
     project: Path,
     mcp_target: Optional[str] = None,
     dry_run: bool = False,
 ) -> List[str]:
-    """Remove the Cursor MCP entry and the project OverHaust rule.
+    """Remove the Cursor MCP entry, project rule, and OverHaust project hooks.
 
-    Project hooks are not deleted: they may contain user commands merged
-    into ``.cursor/hooks.json``.
+    User hook commands stay in ``.cursor/hooks.json``. The hooks file is
+    deleted only when it contains nothing but OverHaust entries. ``.cursor/rules``
+    and ``.cursor`` are removed when that leaves them empty.
     """
     removed: List[str] = []
+    root = _absolute_directory(project)
     mcp_path = uninstall_cursor_mcp(mcp_target, dry_run=dry_run)
     if mcp_path:
         removed.append(mcp_path)
-    rule = cursor_rule_path(_absolute_directory(project))
+    hooks_path = uninstall_cursor_hooks(root, dry_run=dry_run)
+    if hooks_path:
+        removed.append(hooks_path)
+    rule = cursor_rule_path(root)
     if rule.is_file():
         removed.append(str(rule))
         if not dry_run:
             rule.unlink()
+    rules_dir = _remove_dir_if_empty(root / ".cursor" / "rules", dry_run=dry_run)
+    if rules_dir:
+        removed.append(rules_dir)
+    cursor_dir = _remove_dir_if_empty(root / ".cursor", dry_run=dry_run)
+    if cursor_dir:
+        removed.append(cursor_dir)
     return removed
 
 

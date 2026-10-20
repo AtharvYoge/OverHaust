@@ -29,6 +29,8 @@ from typing import List, Optional, Sequence
 # Wheel: parents[1] is site-packages. Connect uses this directory as the
 # package root (templates, hook scripts, PYTHONPATH). Cursor project files
 # are written to the user's project (--project, or the git root / cwd).
+# That resolution happens only for Cursor, so another host is not blocked
+# when the working directory or --project cannot be a Cursor project.
 # The SQLite database is resolved separately by packages.shared.config.get_db_path.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -78,6 +80,22 @@ def cmd_integrations(args, mgr: IntegrationManager) -> int:
     records = mgr.discover(args.adapters, project=args.project_path)
     _emit([r.to_dict() for r in records], args.json, format_integrations(records, verbose=args.verbose))
     return 0
+
+
+def _cursor_project_argument(args) -> Optional[str]:
+    """Raw ``--project`` string, and only when Cursor is in scope.
+
+    Non-Cursor commands do not resolve a project, so a missing path or the
+    home directory does not stop ``overhaust connect codex``.
+    """
+    selected = _selected_hosts(args)
+    if selected is not None and "cursor" not in selected:
+        return None
+    raw = getattr(args, "project", None)
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    return text or None
 
 
 def _selected_hosts(args) -> Optional[List[str]]:
@@ -161,8 +179,9 @@ def _common(parser: argparse.ArgumentParser) -> None:
         "--project",
         default=None,
         help=(
-            "project root for Cursor rules and hooks "
-            "(default: git root from the working directory, else the working directory)"
+            "Cursor project root for rules and hooks "
+            "(default: git root from the working directory, else the working directory). "
+            "Ignored for other hosts. Refuses the home directory and paths inside ~/.cursor."
         ),
     )
 
@@ -272,13 +291,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if not getattr(args, "needs_manager", True):
         return args.fn(args)
-    from overhaust.project_commands import ProjectCommandError, resolve_root
-
-    try:
-        args.project_path = resolve_root(getattr(args, "project", None))
-    except ProjectCommandError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return exc.exit_code
+    # Cursor resolves this itself. Other hosts never see it.
+    args.project_path = _cursor_project_argument(args)
     mgr = IntegrationManager(probe_emission=args.probe_emission)
     return args.fn(args, mgr)
 

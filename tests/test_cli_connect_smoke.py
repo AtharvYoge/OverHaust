@@ -165,7 +165,13 @@ def test_clean_venv_connect_uses_venv_python(tmp_path):
     assert reported == installed
     assert os.path.isabs(reported)
     assert Path(reported).resolve() == (venv / "bin" / "python").resolve()
-    reported_version = _venv_python_output(installed, "import overhaust; print(overhaust.__version__)")
+    reported_version = _venv_python_output(
+        installed,
+        "import importlib.metadata; print(importlib.metadata.version('overhaust'))",
+    )
+    assert reported_version == _venv_python_output(
+        installed, "import overhaust; print(overhaust.__version__)"
+    )
     site = Path(
         _venv_python_output(
             installed,
@@ -298,7 +304,13 @@ def test_clean_venv_cursor_rule_follows_project_and_disconnects(tmp_path):
     subprocess.check_call([str(pip), "install", str(ROOT)], cwd=str(tmp_path))
 
     installed = overhaust.read_text(encoding="utf-8").splitlines()[0][2:].strip()
-    reported_version = _venv_python_output(installed, "import overhaust; print(overhaust.__version__)")
+    reported_version = _venv_python_output(
+        installed,
+        "import importlib.metadata; print(importlib.metadata.version('overhaust'))",
+    )
+    assert reported_version == _venv_python_output(
+        installed, "import overhaust; print(overhaust.__version__)"
+    )
     site = Path(
         _venv_python_output(
             installed,
@@ -403,9 +415,12 @@ def test_clean_venv_cursor_rule_follows_project_and_disconnects(tmp_path):
     )
     assert payload is not None
     assert payload.get("project_id") == "sample-app"
-    blob = json.dumps(payload)
-    assert "greeting.py" in blob or "hello sample" in blob or "def greeting" in blob, blob
-    assert payload.get("context") or payload.get("relevant_files") or payload.get("relevant_symbols")
+    relevant = payload.get("relevant_files")
+    assert isinstance(relevant, list) and relevant, payload
+    assert any(
+        isinstance(item, dict) and "greeting.py" in str(item.get("path", ""))
+        for item in relevant
+    ), payload
 
     disconnected = subprocess.run(
         [str(overhaust), "disconnect", "cursor", "-y"],
@@ -418,6 +433,8 @@ def test_clean_venv_cursor_rule_follows_project_and_disconnects(tmp_path):
     assert disconnected.returncode == 0, disconnected.stdout + "\n" + disconnected.stderr
     assert "removed" in disconnected.stdout
     assert not rule.exists()
+    assert not hooks.exists()
+    assert not (repo / ".cursor").exists()
     assert list(site.glob(".cursor/**")) == []
     cleaned = json.loads(mcp_path.read_text(encoding="utf-8"))
     assert "overhaust" not in cleaned.get("mcpServers", {})

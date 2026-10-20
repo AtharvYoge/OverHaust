@@ -183,9 +183,9 @@ def test_install_claude_preserves_pretooluse_and_avoids_duplicates(temp_root):
 
 
 def test_install_cursor_bundle(temp_root):
-    install_cursor_hooks(root=temp_root)
+    install_cursor_hooks(root=temp_root, project=temp_root)
     install_cursor_mcp(str(temp_root / ".cursor" / "mcp.json"), root=temp_root)
-    install_cursor_rules(root=temp_root)
+    install_cursor_rules(root=temp_root, project=temp_root)
     hooks = json.loads((temp_root / ".cursor" / "hooks.json").read_text())
     dumped = json.dumps(hooks)
     assert "overhaust_user_prompt_hook" not in dumped

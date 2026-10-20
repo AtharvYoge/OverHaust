@@ -16,11 +16,14 @@ from packages.integrations.install import (
     command_is_executable,
     cursor_rule_path,
     ensure_cursor_mcp_editable,
+    forget_cursor_project,
     install_cursor_hooks,
     install_cursor_mcp,
     install_cursor_rules,
     read_overhaust_mcp_entry,
+    record_cursor_project,
     repo_root,
+    resolve_cursor_project,
     uninstall_cursor,
 )
 
@@ -62,12 +65,13 @@ class CursorAdapter:
         """User project that owns Cursor rules and hooks.
 
         ``root`` passed to install is the package location (templates and
-        PYTHONPATH). It is not where project files are written.
+        PYTHONPATH). It is not where project files are written. Verify does
+        not apply the home-directory guard; connect and disconnect do.
         """
-        if project is not None:
-            return Path(project).expanduser().resolve()
         from overhaust.project_commands import resolve_root
 
+        if project is not None and str(project).strip():
+            return resolve_root(str(project))
         return resolve_root(None)
 
     def install(
@@ -79,21 +83,33 @@ class CursorAdapter:
         project: Optional[Path] = None,
     ) -> List[str]:
         package = root or repo_root()
-        destination = self._project_dir(project)
+        destination = resolve_cursor_project(project)
         # Validate ~/.cursor/mcp.json before writing project files so a
         # malformed config is left byte-identical and nothing else is created.
         ensure_cursor_mcp_editable()
-        return [
+        written = [
             install_cursor_hooks(
                 root=package, project=destination, python=python, dry_run=dry_run
             ),
             install_cursor_mcp(root=package, python=python, dry_run=dry_run),
             install_cursor_rules(root=package, project=destination, dry_run=dry_run),
         ]
+        if not dry_run:
+            record_cursor_project(destination)
+        return written
 
     def uninstall(self, *, dry_run: bool = False, project: Optional[Path] = None) -> List[str]:
-        """Remove the OverHaust MCP entry and the project rule file."""
-        return uninstall_cursor(project=self._project_dir(project), dry_run=dry_run)
+        """Remove the OverHaust MCP entry, project rule, and OverHaust hooks.
+
+        With no project argument, the path recorded at connect time is used
+        so disconnect works from another working directory. ``--project``
+        overrides that record.
+        """
+        destination = resolve_cursor_project(project, use_recorded=True)
+        removed = uninstall_cursor(project=destination, dry_run=dry_run)
+        if not dry_run:
+            forget_cursor_project(destination)
+        return removed
 
     def verify(
         self,

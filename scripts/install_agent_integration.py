@@ -46,26 +46,32 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    from overhaust.project_commands import ProjectCommandError, resolve_root
+    project = None
+    if args.agent in {"cursor", "all"}:
+        from overhaust.project_commands import ProjectCommandError, resolve_root
 
-    try:
-        project = resolve_root(args.project)
-    except ProjectCommandError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return exc.exit_code
+        try:
+            project = resolve_root(args.project)
+        except ProjectCommandError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return exc.exit_code
 
     script = hook_script_path(ROOT)
     if not script.exists():
         print(f"ERROR: hook script missing: {script}", file=sys.stderr)
         return 1
 
-    paths = install_agent(
-        args.agent,
-        root=ROOT,
-        python=args.python,
-        dry_run=args.dry_run,
-        project=project,
-    )
+    try:
+        paths = install_agent(
+            args.agent,
+            root=ROOT,
+            python=args.python,
+            dry_run=args.dry_run,
+            project=project,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
     for path in paths:
         if args.dry_run:

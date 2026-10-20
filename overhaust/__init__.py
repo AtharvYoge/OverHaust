@@ -11,11 +11,12 @@ otherwise an existing ``<checkout>/data/overhaust_memory.db`` used in place
 ``~/.overhaust/overhaust_memory.db`` on macOS).
 
 ``overhaust connect cursor`` writes Cursor rules and project hooks into the
-user's project (``--project``, or the git root from the working directory).
-``PYTHONPATH`` and ``OVERHAUST_ROOT`` in ``~/.cursor/mcp.json`` stay on the
-package directory so the server can import after a wheel install. Cursor
-ignores ``cwd`` in that file; the project rule tells the agent to pass
-``root_path``.
+user's project (``--project``, or the git root from the working directory)
+and records that path under ``~/.overhaust``. The home directory and paths
+inside ``~/.cursor`` are refused. ``PYTHONPATH`` and ``OVERHAUST_ROOT`` in
+``~/.cursor/mcp.json`` stay on the package directory so the server can import
+after a wheel install. Cursor ignores ``cwd`` in that file; the project rule
+tells the agent to pass ``root_path``.
 
 When the checkout layout is present (``integrations/templates``,
 ``scripts/integrations``), those files win. A wheel with no checkout falls

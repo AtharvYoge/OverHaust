@@ -292,6 +292,7 @@ def test_disconnect_removes_only_the_overhaust_entry_and_rule(cursor_home, tmp_p
     assert code == 0, dry
     assert "would remove" in dry
     assert str(_rule(project)) in dry
+    assert str(project / ".cursor" / "hooks.json") in dry
     assert str(mcp_path) in dry
     assert _rule(project).is_file()
     assert "overhaust" in json.loads(mcp_path.read_text(encoding="utf-8"))["mcpServers"]
@@ -302,7 +303,10 @@ def test_disconnect_removes_only_the_overhaust_entry_and_rule(cursor_home, tmp_p
     assert "removed" in live
     assert "would remove" not in live
     assert not _rule(project).exists()
+    assert not (project / ".cursor" / "hooks.json").exists()
     assert user_rule.read_text(encoding="utf-8") == "keep me\n"
+    assert (project / ".cursor" / "rules").is_dir()
+    assert (project / ".cursor").is_dir()
     assert argv.read_bytes() == b"{ not-json-on-purpose\n"
 
     cleaned = json.loads(mcp_path.read_text(encoding="utf-8"))
@@ -435,3 +439,317 @@ def test_verify_ignores_overhaust_substring_on_another_server(cursor_home, tmp_p
     assert status.result != IntegrationResult.READY
     assert status.mcp != "CONFIGURED"
     assert status.extras["command_executable"] is False
+
+
+def test_cursor_install_requires_a_project(tmp_path):
+    from packages.integrations.install import install_cursor_hooks, install_cursor_rules
+
+    with pytest.raises(ValueError, match="--project"):
+        install_cursor_hooks(root=tmp_path)
+    with pytest.raises(ValueError, match="--project"):
+        install_cursor_rules(root=tmp_path)
+
+
+def test_connect_refuses_home_and_paths_inside_cursor_config(cursor_home, tmp_path, monkeypatch, capsys):
+    """Home and ~/.cursor are not project destinations, with or without a git root."""
+    import subprocess
+
+    from overhaust.cli import main
+
+    monkeypatch.chdir(cursor_home)
+    code = main(["connect", "cursor", "-y"])
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert code == 1, text
+    assert "--project" in text
+    assert "home" in text.lower()
+    assert not (cursor_home / ".cursor" / "hooks.json").exists()
+    assert not (cursor_home / ".cursor" / "rules").exists()
+
+    code = main(["disconnect", "cursor", "-y"])
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert code == 1, text
+    assert "--project" in text
+    assert not (cursor_home / ".cursor" / "hooks.json").exists()
+    assert not (cursor_home / ".cursor" / "rules").exists()
+
+    subprocess.check_call(
+        ["git", "init"], cwd=str(cursor_home), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    code = main(["connect", "cursor", "-y"])
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert code == 1, text
+    assert "--project" in text
+    assert "home" in text.lower()
+    assert not (cursor_home / ".cursor" / "hooks.json").exists()
+    assert not (cursor_home / ".cursor" / "rules").exists()
+
+    monkeypatch.chdir(tmp_path)
+    code = main(["connect", "cursor", "-y", "--project", str(cursor_home)])
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert code == 1, text
+    assert "--project" in text
+    assert not (cursor_home / ".cursor" / "hooks.json").exists()
+    assert not (cursor_home / ".cursor" / "rules").exists()
+
+    inside = cursor_home / ".cursor" / "nested-proj"
+    inside.mkdir(parents=True)
+    code = main(["connect", "cursor", "-y", "--project", str(inside)])
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert code == 1, text
+    assert "--project" in text
+    assert ".cursor" in text
+    assert not (cursor_home / ".cursor" / "hooks.json").exists()
+    assert not (cursor_home / ".cursor" / "rules").exists()
+    assert not (inside / ".cursor").exists()
+
+    code = main(["disconnect", "cursor", "-y", "--project", str(inside)])
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert code == 1, text
+    assert "--project" in text
+    assert not (inside / ".cursor").exists()
+
+
+def test_explicit_project_from_home_cwd_still_connects(cursor_home, tmp_path, monkeypatch, capsys):
+    from overhaust.cli import main
+
+    project = tmp_path / "acme-widget"
+    project.mkdir()
+    monkeypatch.chdir(cursor_home)
+    assert main(["connect", "cursor", "-y", "--project", str(project)]) == 0
+    capsys.readouterr()
+    assert _rule(project).is_file()
+    assert (project / ".cursor" / "hooks.json").is_file()
+    assert not (cursor_home / ".cursor" / "hooks.json").exists()
+    assert not (cursor_home / ".cursor" / "rules").exists()
+    assert (_mcp(cursor_home)).is_file()
+
+
+def test_connect_codex_is_not_blocked_by_project_resolution(cursor_home, tmp_path, monkeypatch, capsys):
+    from overhaust.cli import main
+
+    monkeypatch.chdir(cursor_home)
+    missing = tmp_path / "does-not-exist"
+    code = main(["connect", "codex", "-y", "--project", str(missing)])
+    captured = capsys.readouterr()
+    assert code == 0, captured.out + captured.err
+    assert (cursor_home / ".codex" / "hooks.json").is_file()
+    assert not (cursor_home / ".cursor" / "hooks.json").exists()
+    assert not (cursor_home / ".cursor" / "rules").exists()
+
+    monkeypatch.chdir(tmp_path)
+    code = main(["connect", "cursor", "codex", "-y", "--project", str(missing)])
+    captured = capsys.readouterr()
+    assert code == 1, captured.out + captured.err
+    assert "path does not exist" in (captured.out + captured.err)
+    assert (cursor_home / ".codex" / "hooks.json").is_file()
+    assert not (cursor_home / ".cursor" / "hooks.json").exists()
+
+
+def test_disconnect_removes_only_overhaust_hooks_and_empty_dirs(cursor_home, tmp_path, capsys):
+    from overhaust.cli import main
+
+    project = tmp_path / "acme-widget"
+    project.mkdir()
+    assert _connect(project) == 0
+    capsys.readouterr()
+    assert (project / ".cursor" / "hooks.json").is_file()
+    assert _rule(project).is_file()
+
+    code = main(["disconnect", "cursor", "-y", "--project", str(project)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert not (project / ".cursor").exists()
+
+    assert _connect(project) == 0
+    capsys.readouterr()
+    hooks = project / ".cursor" / "hooks.json"
+    hooks.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "hooks": {
+                    "beforeSubmitPrompt": [
+                        {"command": "echo keep-me"},
+                        {"command": 'python3 "/tmp/overhaust_user_prompt_hook.py"'},
+                    ]
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    code = main(["disconnect", "cursor", "-y", "--project", str(project)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    kept = json.loads(hooks.read_text(encoding="utf-8"))
+    dumped = json.dumps(kept)
+    assert "echo keep-me" in dumped
+    assert "overhaust_user_prompt_hook" not in dumped
+    assert not _rule(project).exists()
+    assert not (project / ".cursor" / "rules").exists()
+    assert hooks.is_file()
+    assert (project / ".cursor").is_dir()
+
+
+def test_disconnect_from_unrelated_cwd_uses_recorded_project(cursor_home, tmp_path, monkeypatch, capsys):
+    import subprocess
+
+    from overhaust.cli import main
+
+    project = tmp_path / "acme-widget"
+    project.mkdir()
+    (project / "README.md").write_text("acme\n", encoding="utf-8")
+    assert _connect(project) == 0
+    capsys.readouterr()
+    state = cursor_home / ".overhaust" / "cursor-project.json"
+    recorded = json.loads(state.read_text(encoding="utf-8"))
+    assert recorded["project"] == str(project.resolve())
+
+    other = tmp_path / "other-repo"
+    other.mkdir()
+    subprocess.check_call(
+        ["git", "init"], cwd=str(other), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    decoy = other / ".cursor" / "rules" / RULE_NAME
+    decoy.parent.mkdir(parents=True)
+    decoy.write_text("leave me\n", encoding="utf-8")
+    (other / ".cursor" / "hooks.json").write_text(
+        '{"hooks":{"beforeSubmitPrompt":[{"command":"echo stay"}]}}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(other)
+
+    code = main(["disconnect", "cursor", "--dry-run"])
+    dry = capsys.readouterr().out
+    assert code == 0, dry
+    assert str(_rule(project)) in dry
+    assert _rule(project).is_file()
+    assert decoy.read_text(encoding="utf-8") == "leave me\n"
+
+    code = main(["disconnect", "cursor", "-y"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert not (project / ".cursor").exists()
+    assert decoy.read_text(encoding="utf-8") == "leave me\n"
+    assert "echo stay" in (other / ".cursor" / "hooks.json").read_text(encoding="utf-8")
+    assert not state.exists()
+
+
+def test_disconnect_project_flag_overrides_recorded_path(cursor_home, tmp_path, capsys):
+    from overhaust.cli import main
+
+    project = tmp_path / "acme-widget"
+    other = tmp_path / "other-app"
+    project.mkdir()
+    other.mkdir()
+    assert _connect(project) == 0
+    capsys.readouterr()
+    state = cursor_home / ".overhaust" / "cursor-project.json"
+    decoy = other / ".cursor" / "rules" / RULE_NAME
+    decoy.parent.mkdir(parents=True)
+    decoy.write_text("other rule\n", encoding="utf-8")
+    (other / ".cursor" / "hooks.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "description": "Cursor uses alwaysApply rules + MCP get_relevant_context. beforeSubmitPrompt is not a model-injection path.",
+                "hooks": {},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    code = main(["disconnect", "cursor", "-y", "--project", str(other)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert not (other / ".cursor").exists()
+    assert _rule(project).is_file()
+    assert (project / ".cursor" / "hooks.json").is_file()
+    assert json.loads(state.read_text(encoding="utf-8"))["project"] == str(project.resolve())
+
+    code = main(["disconnect", "cursor", "-y"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert not (project / ".cursor").exists()
+    assert not state.exists()
+
+
+def test_mcp_json_keeps_mode_and_symlink(cursor_home, tmp_path, capsys):
+    import stat
+
+    project = tmp_path / "acme-widget"
+    project.mkdir()
+    mcp = _mcp(cursor_home)
+    mcp.parent.mkdir(parents=True)
+    mcp.write_text(
+        json.dumps({"mcpServers": {"alpha": {"command": "node"}}}) + "\n",
+        encoding="utf-8",
+    )
+    mcp.chmod(0o600)
+    assert _connect(project) == 0
+    capsys.readouterr()
+    assert stat.S_IMODE(mcp.stat().st_mode) == 0o600
+    assert not mcp.is_symlink()
+    assert "overhaust" in json.loads(mcp.read_text(encoding="utf-8"))["mcpServers"]
+
+    real = tmp_path / "real-mcp.json"
+    real.write_text(
+        json.dumps({"editor": "keep", "mcpServers": {"alpha": {"command": "node"}}}) + "\n",
+        encoding="utf-8",
+    )
+    real.chmod(0o600)
+    mcp.unlink()
+    mcp.symlink_to(real)
+    assert _connect(project) == 0
+    capsys.readouterr()
+    assert mcp.is_symlink()
+    assert mcp.resolve() == real.resolve()
+    updated = json.loads(real.read_text(encoding="utf-8"))
+    assert updated["editor"] == "keep"
+    assert "overhaust" in updated["mcpServers"]
+    assert stat.S_IMODE(real.stat().st_mode) == 0o600
+
+
+def test_replacing_a_different_rule_backs_up_and_warns(cursor_home, tmp_path, capsys):
+    from overhaust.cli import main
+
+    project = tmp_path / "acme-widget"
+    project.mkdir()
+    assert _connect(project) == 0
+    capsys.readouterr()
+    rule = _rule(project)
+    original = rule.read_bytes()
+    rule.write_bytes(b"custom rule that differs\n")
+    before = rule.read_bytes()
+
+    assert _connect(project) == 0
+    captured = capsys.readouterr()
+    assert "Warning: replacing existing Cursor rule" in captured.err
+    assert "backup:" in captured.err
+    backups = sorted(rule.parent.glob(RULE_NAME + ".bak.*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == before
+    assert rule.read_bytes() == original
+
+    snap = rule.read_bytes()
+    assert _connect(project) == 0
+    again = capsys.readouterr()
+    assert "Warning:" not in again.err
+    assert rule.read_bytes() == snap
+    assert sorted(rule.parent.glob(RULE_NAME + ".bak.*")) == backups
+
+    rule.write_bytes(b"different again\n")
+    code = main(["connect", "cursor", "--dry-run", "--project", str(project)])
+    dry = capsys.readouterr()
+    assert code == 0, dry.out + dry.err
+    assert "would replace" in dry.err
+    assert "would back up" in dry.err
+    assert rule.read_bytes() == b"different again\n"
+    assert sorted(rule.parent.glob(RULE_NAME + ".bak.*")) == backups

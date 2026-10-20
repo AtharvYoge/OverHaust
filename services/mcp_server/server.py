@@ -24,13 +24,23 @@ logger = logging.getLogger("overhaust.mcp")
 
 
 def _package_version() -> str:
-    """Package version advertised in MCP initialize serverInfo.version."""
+    """Package version advertised in MCP initialize serverInfo.version.
+
+    The installed distribution's metadata wins. ``overhaust.__version__`` is
+    used only when that distribution is not installed.
+    """
+    try:
+        from importlib.metadata import version
+
+        return version("overhaust")
+    except Exception:
+        pass
     try:
         from overhaust import __version__ as pkg_version
     except Exception:
         return "0.1.0a1"
-    version = str(pkg_version or "").strip()
-    return version or "0.1.0a1"
+    text = str(pkg_version or "").strip()
+    return text or "0.1.0a1"
 
 
 def _json_schema_string(desc: str) -> Dict[str, Any]:
