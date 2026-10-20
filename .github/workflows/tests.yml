@@ -1,0 +1,42 @@
+name: tests
+
+on:
+  pull_request:
+    branches:
+      - alpha/v0.1
+  push:
+    branches:
+      - alpha/v0.1
+      - "cursor/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Install package
+        run: pip install ".[dev,api]"
+
+      - name: Run tests
+        env:
+          OVERHAUST_EMBEDDINGS: "0"
+        run: python -m pytest -m "not embeddings" --ignore=test_api.py -q
