@@ -2,12 +2,13 @@
 """
 OverHaust doctor — host/runtime integration health.
 
-Compatibility shim: equivalent to `scripts/overhaust doctor`.
+Compatibility shim for ``overhaust doctor``. ``--adapter`` is accepted here
+and mapped to ``--host``.
 
 Examples:
-  python3 scripts/overhaust_doctor.py
-  python3 scripts/overhaust_doctor.py --json
-  python3 scripts/overhaust_doctor.py --adapter codex
+  overhaust doctor
+  overhaust doctor --json
+  overhaust doctor --host codex
 """
 
 from __future__ import annotations

@@ -21,7 +21,7 @@ from typing import Any, Dict, Optional
 # so ids stay usable as stable keys.
 _PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
-INIT_NEXT_HINT = "overhaust connect --host cursor"
+INIT_NEXT_HINT = "overhaust connect cursor"
 
 
 class ProjectCommandError(Exception):

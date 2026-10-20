@@ -316,7 +316,7 @@ class IntegrationManager:
         adapter_ids: Optional[Sequence[str]] = None,
         *,
         root=None,
-        python: str = "python3",
+        python: Optional[str] = None,
         dry_run: bool = False,
         only_detected: bool = True,
     ) -> List[ConnectOutcome]:
@@ -326,7 +326,12 @@ class IntegrationManager:
         Idempotency and preservation of unrelated config are adapter
         responsibilities (install functions merge, not overwrite). The manager
         only decides *which* adapters run and reports the resulting state.
+
+        ``python`` defaults to this process's absolute ``sys.executable``.
         """
+        from packages.integrations.install import resolve_python
+
+        python = resolve_python(python)
         outcomes: List[ConnectOutcome] = []
         targets = self._resolve_targets(adapter_ids)
         for adapter in targets:
@@ -583,7 +588,7 @@ def format_status(report: StatusReport) -> str:
     return "\n".join(lines) + "\n"
 
 
-def format_connect(outcomes: Sequence[ConnectOutcome]) -> str:
+def format_connect(outcomes: Sequence[ConnectOutcome], *, dry_run: bool = False) -> str:
     lines = ["", "Connect results:", ""]
     for o in outcomes:
         if o.skipped:
@@ -593,21 +598,23 @@ def format_connect(outcomes: Sequence[ConnectOutcome]) -> str:
             lines.append(f"  ✗ {o.product:<12} {o.error}")
             continue
         lines.append(f"  {_STATE_GLYPH.get(o.state, '?')} {o.product:<12} {o.state.value}")
+        verb = "would write" if dry_run else "wrote"
         for p in o.paths:
-            lines.append(f"      wrote {p}")
+            lines.append(f"      {verb} {p}")
         if o.record:
             for action in o.record.actions:
                 lines.append(f"      → {action}")
     return "\n".join(lines) + "\n"
 
 
-def format_disconnect(outcomes: Sequence[DisconnectOutcome]) -> str:
+def format_disconnect(outcomes: Sequence[DisconnectOutcome], *, dry_run: bool = False) -> str:
     lines = ["", "Disconnect results:", ""]
+    verb = "would remove" if dry_run else "removed"
     for o in outcomes:
         if o.error:
             lines.append(f"  ✗ {o.product:<12} {o.error}")
             continue
-        lines.append(f"  ✓ {o.product:<12} removed {len(o.removed)} item(s)")
+        lines.append(f"  ✓ {o.product:<12} {verb} {len(o.removed)} item(s)")
         for p in o.removed:
             lines.append(f"      {p}")
         if o.note:

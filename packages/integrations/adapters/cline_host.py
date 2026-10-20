@@ -197,7 +197,7 @@ class ClineAdapter:
             hook_trust_required=True,  # Features → Enable Hooks
         )
 
-    def install(self, *, root=None, python: str = "python3", dry_run: bool = False) -> List[str]:
+    def install(self, *, root=None, python: Optional[str] = None, dry_run: bool = False) -> List[str]:
         base = root or repo_root()
         return [install_cline_hook(root=base, python=python, dry_run=dry_run)]
 
@@ -266,7 +266,7 @@ class ClineAdapter:
             hook = "MISSING"
             trust = "N/A"
             actions.append(
-                "Install Cline, then: python3 scripts/install_agent_integration.py --agent cline"
+                "Install Cline, then: overhaust connect cline"
             )
         elif not hook_ok:
             result = IntegrationResult.ACTION_REQUIRED
@@ -274,7 +274,7 @@ class ClineAdapter:
             configuration = "MISSING"
             hook = "MISSING"
             trust = "UNKNOWN"
-            actions.append("python3 scripts/install_agent_integration.py --agent cline")
+            actions.append("overhaust connect cline")
             actions.append("Enable Hooks in Cline Feature Settings")
         elif not executable:
             result = IntegrationResult.ACTION_REQUIRED

@@ -2,11 +2,12 @@
 """
 Install OverHaust agent hook integrations.
 
-Examples:
-  python3 scripts/install_agent_integration.py --agent codex
-  python3 scripts/install_agent_integration.py --agent claude --project-local
-  python3 scripts/install_agent_integration.py --agent cursor
-  python3 scripts/install_agent_integration.py --agent all --dry-run
+Prefer the console script:
+
+  overhaust connect cursor
+  overhaust connect codex
+  overhaust init
+  overhaust doctor
 """
 
 from __future__ import annotations
@@ -29,7 +30,11 @@ def main() -> int:
         choices=["codex", "claude", "cursor", "continue", "cline", "all"],
         help="Target agent integration",
     )
-    parser.add_argument("--python", default="python3", help="Python executable for hook command")
+    parser.add_argument(
+        "--python",
+        default=None,
+        help="Python executable written into host config (default: this interpreter)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Print paths only, do not write")
     args = parser.parse_args()
 
@@ -45,9 +50,11 @@ def main() -> int:
         dry_run=args.dry_run,
     )
 
-    action = "Would write" if args.dry_run else "Wrote"
     for path in paths:
-        print(f"{action}: {path}")
+        if args.dry_run:
+            print(f"would write {path}")
+        else:
+            print(f"Wrote: {path}")
 
     print(f"\nHook script: {script}")
     if args.agent in ("codex", "all"):
@@ -55,10 +62,9 @@ def main() -> int:
         print("  CLI:     trust via `/hooks`")
         print("  Desktop: Settings → Hooks → Trust OverHaust UserPromptSubmit")
         print("Next steps:")
-        print("  1. Index the target repo (e.g. python3 scripts/ensure_overhaust_indexed.py)")
+        print("  1. overhaust init")
         print("  2. Trust the hook for your runtime (CLI /hooks or Desktop Settings)")
-        print("  3. python3 scripts/verify_codex_integration.py --smoke")
-        print("  4. python3 scripts/overhaust_doctor.py --adapter codex")
+        print("  3. overhaust doctor --host codex")
         print(
             "If OverHaust fails, the hook returns empty additionalContext "
             "and Codex continues normally."
@@ -69,8 +75,8 @@ def main() -> int:
             "without overwriting unrelated hooks (e.g. PreToolUse)."
         )
         print("Next steps:")
-        print("  1. Index the target repo (e.g. python3 scripts/ensure_overhaust_indexed.py)")
-        print("  2. python3 scripts/verify_claude_integration.py --smoke")
+        print("  1. overhaust init")
+        print("  2. overhaust doctor --host claude")
         print("  3. Start Claude Code in the indexed repository")
         print(
             "If OverHaust fails, the hook returns empty additionalContext "
@@ -83,9 +89,9 @@ def main() -> int:
             "See docs/MCP_AGENT_INTEGRATION.md."
         )
         print("Next steps:")
-        print("  1. python3 scripts/ensure_overhaust_indexed.py")
+        print("  1. overhaust init")
         print("  2. Reload MCP servers in Cursor (or restart Cursor)")
-        print("  3. python3 scripts/verify_cursor_integration.py")
+        print("  3. overhaust doctor --host cursor")
         print(
             "If OverHaust MCP is unavailable, the alwaysApply rule tells the "
             "Agent to continue with normal repo tools."
@@ -97,9 +103,9 @@ def main() -> int:
             "Uses the same MCP get_relevant_context seam as Cursor."
         )
         print("Next steps:")
-        print("  1. python3 scripts/ensure_overhaust_indexed.py")
+        print("  1. overhaust init")
         print("  2. Reload Continue / reopen the workspace")
-        print("  3. python3 scripts/overhaust_doctor.py --adapter continue")
+        print("  3. overhaust doctor --host continue")
         print(
             "If OverHaust MCP is unavailable, the alwaysApply rule tells "
             "Continue to keep using normal tools."
@@ -110,9 +116,9 @@ def main() -> int:
             "contextModification (NOT Codex additionalContext)."
         )
         print("Next steps:")
-        print("  1. python3 scripts/ensure_overhaust_indexed.py")
+        print("  1. overhaust init")
         print("  2. Enable Hooks in Cline Feature Settings")
-        print("  3. python3 scripts/overhaust_doctor.py --adapter cline")
+        print("  3. overhaust doctor --host cline")
         print(
             "Delivery of contextModification to the model depends on Cline "
             "version (see Cline #13554). Doctor does not prove live consumption."

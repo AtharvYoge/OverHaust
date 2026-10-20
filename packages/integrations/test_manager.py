@@ -25,9 +25,11 @@ from packages.integrations.host import (
     IntegrationStatus,
 )
 from packages.integrations.manager import (
+    DisconnectOutcome,
     IntegrationManager,
     derive_state,
     format_connect,
+    format_disconnect,
     format_integrations,
     format_status,
 )
@@ -345,6 +347,21 @@ def test_disconnect_only_removes_owned_configuration():
     # second disconnect: nothing owned left, no error
     again = mgr.disconnect()
     assert again[0].removed == [] and again[0].error == "" and again[0].note
+
+
+def test_format_disconnect_distinguishes_dry_run_from_removal():
+    outcome = DisconnectOutcome(
+        adapter_id="codex",
+        product="codex",
+        removed=["/tmp/hooks.json"],
+    )
+    dry = format_disconnect([outcome], dry_run=True)
+    live = format_disconnect([outcome])
+    assert "would remove 1 item(s)" in dry
+    assert "/tmp/hooks.json" in dry
+    assert "removed " not in dry
+    assert "removed 1 item(s)" in live
+    assert "would remove" not in live
 
 
 def test_disconnect_failure_isolated():

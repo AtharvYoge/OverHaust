@@ -83,7 +83,7 @@ class ClaudeAdapter:
             hook_trust_required=False,
         )
 
-    def install(self, *, root=None, python: str = "python3", dry_run: bool = False) -> List[str]:
+    def install(self, *, root=None, python: Optional[str] = None, dry_run: bool = False) -> List[str]:
         return [install_claude(root=root or repo_root(), python=python, dry_run=dry_run)]
 
     def uninstall(self, *, dry_run: bool = False) -> List[str]:
@@ -133,7 +133,7 @@ class ClaudeAdapter:
             message = "No ~/.claude/settings.json found."
             configuration = "MISSING"
             hook = "MISSING"
-            actions.append("python3 scripts/install_agent_integration.py --agent claude")
+            actions.append("overhaust connect claude")
         elif settings.get("_parse_error"):
             result = IntegrationResult.ACTION_REQUIRED
             message = "~/.claude/settings.json is not valid JSON."
@@ -146,7 +146,7 @@ class ClaudeAdapter:
                 result = IntegrationResult.ACTION_REQUIRED
                 message = "OverHaust hook configured but script is missing."
                 warnings.append(f"Hook script missing: {script}")
-                actions.append("python3 scripts/install_agent_integration.py --agent claude")
+                actions.append("overhaust connect claude")
             else:
                 result = IntegrationResult.READY
                 message = "UserPromptSubmit hook configured."
@@ -155,7 +155,7 @@ class ClaudeAdapter:
             hook = "MISSING"
             result = IntegrationResult.ACTION_REQUIRED
             message = "settings.json exists but OverHaust UserPromptSubmit was not found."
-            actions.append("python3 scripts/install_agent_integration.py --agent claude")
+            actions.append("overhaust connect claude")
 
         return IntegrationStatus(
             adapter_id=self.id,

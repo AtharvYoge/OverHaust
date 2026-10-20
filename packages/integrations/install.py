@@ -6,9 +6,22 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+
+def resolve_python(python: Optional[str] = None) -> str:
+    """Interpreter written into generated host config.
+
+    Defaults to the absolute ``sys.executable`` of the environment running
+    OverHaust. ``--python`` (or an explicit argument) overrides that.
+    """
+    if python:
+        return python
+    return sys.executable
 
 
 def repo_root() -> Path:
@@ -68,9 +81,14 @@ def hook_script_path(root: Optional[Path] = None) -> Path:
     return _script_file("overhaust_user_prompt_hook.py", root)
 
 
-def hook_command(root: Optional[Path] = None, python: str = "python3") -> str:
+def hook_command(root: Optional[Path] = None, python: Optional[str] = None) -> str:
+    """Shell command for a UserPromptSubmit hook.
+
+    The interpreter is shell-quoted so an absolute path that contains spaces
+    stays one argument. The script path keeps its existing double quotes.
+    """
     script = hook_script_path(root)
-    return f'{python} "{script}"'
+    return f'{shlex.quote(resolve_python(python))} "{script}"'
 
 
 def _load_template(rel_path: str, root: Optional[Path] = None) -> str:
@@ -89,7 +107,8 @@ def _load_template(rel_path: str, root: Optional[Path] = None) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _substitute_placeholders(value: Any, root: Path, python: str = "python3") -> Any:
+def _substitute_placeholders(value: Any, root: Path, python: Optional[str] = None) -> Any:
+    python = resolve_python(python)
     command = hook_command(root, python)
     repo = str(root)
 
@@ -106,7 +125,7 @@ def _substitute_placeholders(value: Any, root: Path, python: str = "python3") ->
     return value
 
 
-def _load_rendered_template(rel_path: str, root: Path, python: str = "python3") -> Dict[str, Any]:
+def _load_rendered_template(rel_path: str, root: Path, python: Optional[str] = None) -> Dict[str, Any]:
     raw = json.loads(_load_template(rel_path, root))
     rendered = _substitute_placeholders(raw, root, python)
     assert isinstance(rendered, dict)
@@ -146,11 +165,36 @@ def _extract_command(group: Any) -> Optional[str]:
     return None
 
 
+# Script basename, with or without the ``.py`` suffix. Stale entries from
+# another interpreter or venv still contain this name.
+_OVERHAUST_HOOK_SCRIPT = "overhaust_user_prompt_hook"
+# statusMessage written by the Codex/Claude hook template.
+_OVERHAUST_HOOK_STATUS = "OverHaust context"
+
+
+def _is_overhaust_command(command: str) -> bool:
+    return _OVERHAUST_HOOK_SCRIPT in command
+
+
+def _hook_object_is_overhaust(entry: Dict[str, Any]) -> bool:
+    """True for one hook object, not for a parent group that merely contains one.
+
+    Matched by the hook script name inside ``command``, or by the OverHaust
+    status marker. The full command string is not compared, so a different
+    interpreter or install path still counts as the same entry.
+    """
+    command = entry.get("command")
+    if isinstance(command, str) and _is_overhaust_command(command):
+        return True
+    status = entry.get("statusMessage")
+    return isinstance(status, str) and status.strip() == _OVERHAUST_HOOK_STATUS
+
+
 def install_codex(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     base = root or repo_root()
@@ -162,8 +206,13 @@ def install_codex(
         with open(path, encoding="utf-8") as fh:
             existing = json.load(fh)
 
-    merged = dict(existing)
-    merged["hooks"] = _deep_merge_hooks(existing, incoming)
+    # Drop every previous OverHaust hook (any interpreter or path) before
+    # merging, so a second connect replaces the entry instead of appending.
+    existing_hooks = existing.get("hooks") if isinstance(existing.get("hooks"), dict) else {}
+    cleaned = dict(existing)
+    cleaned["hooks"] = _strip_overhaust_hook_commands(existing_hooks)
+    merged = dict(cleaned)
+    merged["hooks"] = _deep_merge_hooks(cleaned, incoming)
     if "description" not in merged and incoming.get("description"):
         merged["description"] = incoming["description"]
 
@@ -181,7 +230,7 @@ def install_claude(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     project_local: bool = False,
     dry_run: bool = False,
 ) -> str:
@@ -215,18 +264,63 @@ def install_claude(
 
 
 def _is_overhaust_hook_entry(entry: Any) -> bool:
-    cmd = _extract_command(entry) or ""
-    return "overhaust_user_prompt_hook" in cmd
+    """True when this node itself is an OverHaust command hook."""
+    return isinstance(entry, dict) and _hook_object_is_overhaust(entry)
+
+
+def _strip_hook_node(entry: Any) -> Any:
+    """Remove OverHaust commands from one hook node.
+
+    A parent group that also contains user commands is kept, with only the
+    OverHaust children removed. A node that is itself an OverHaust command,
+    or a group whose hooks are all OverHaust, is dropped (``None``).
+    """
+    if isinstance(entry, list):
+        kept = []
+        for item in entry:
+            cleaned = _strip_hook_node(item)
+            if cleaned is not None:
+                kept.append(cleaned)
+        return kept
+    if not isinstance(entry, dict):
+        return entry
+
+    nested = entry.get("hooks")
+    if isinstance(nested, list):
+        if not nested:
+            return entry
+        kept_children = []
+        for child in nested:
+            cleaned = _strip_hook_node(child)
+            if cleaned is not None:
+                kept_children.append(cleaned)
+        if not kept_children:
+            return None
+        updated = dict(entry)
+        if _hook_object_is_overhaust(entry):
+            updated.pop("command", None)
+            if updated.get("statusMessage") == _OVERHAUST_HOOK_STATUS:
+                updated.pop("statusMessage", None)
+        updated["hooks"] = kept_children
+        return updated
+
+    if _hook_object_is_overhaust(entry):
+        return None
+    return entry
 
 
 def _strip_overhaust_hook_commands(hooks: Dict[str, Any]) -> Dict[str, Any]:
-    """Remove OverHaust injection commands; keep unrelated third-party hooks."""
+    """Remove OverHaust injection commands; keep unrelated third-party hooks.
+
+    Identification uses the hook script name (``overhaust_user_prompt_hook.py``)
+    or the OverHaust status marker, so stale interpreter paths are included.
+    """
     stripped: Dict[str, Any] = {}
     for event, groups in hooks.items():
         if not isinstance(groups, list):
             stripped[event] = groups
             continue
-        filtered = [group for group in groups if not _is_overhaust_hook_entry(group)]
+        filtered = _strip_hook_node(groups)
         if filtered:
             stripped[event] = filtered
     return stripped
@@ -236,7 +330,7 @@ def install_cursor_hooks(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     project_local: bool = True,
     dry_run: bool = False,
 ) -> str:
@@ -285,7 +379,7 @@ def install_cursor_mcp(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     base = root or repo_root()
@@ -337,11 +431,12 @@ def install_continue_mcp(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     """Write Continue workspace MCP YAML under .continue/mcpServers/."""
     base = root or repo_root()
+    python = resolve_python(python)
     if target:
         path = Path(target)
     else:
@@ -409,11 +504,12 @@ def install_cline_hook(
     target: Optional[str] = None,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     """Install project-local Cline UserPromptSubmit wrapper (contextModification)."""
     base = root or repo_root()
+    python = resolve_python(python)
     if target:
         path = Path(target)
     else:
@@ -507,12 +603,13 @@ def install_agent(
     agent: str,
     *,
     root: Optional[Path] = None,
-    python: str = "python3",
+    python: Optional[str] = None,
     dry_run: bool = False,
 ) -> List[str]:
     """Install integration for one host adapter; returns list of written paths."""
     from packages.integrations.adapters.registry import get_adapter, list_adapters
 
+    python = resolve_python(python)
     if agent == "all":
         written: List[str] = []
         for adapter in list_adapters():

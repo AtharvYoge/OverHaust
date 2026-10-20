@@ -168,7 +168,7 @@ class CodexAdapter:
             hook_trust_required=True,  # unmanaged hooks need trust (Desktop + CLI)
         )
 
-    def install(self, *, root=None, python: str = "python3", dry_run: bool = False) -> List[str]:
+    def install(self, *, root=None, python: Optional[str] = None, dry_run: bool = False) -> List[str]:
         return [install_codex(root=root or repo_root(), python=python, dry_run=dry_run)]
 
     def uninstall(self, *, dry_run: bool = False) -> List[str]:
@@ -223,7 +223,7 @@ class CodexAdapter:
             hook = "MISSING"
             result = IntegrationResult.ACTION_REQUIRED if envs else IntegrationResult.NOT_DETECTED
             message = "No ~/.codex/hooks.json found."
-            actions.append("python3 scripts/install_agent_integration.py --agent codex")
+            actions.append("overhaust connect codex")
         elif hooks_data.get("_parse_error"):
             configuration = "INVALID"
             hook = "INVALID"
@@ -236,7 +236,7 @@ class CodexAdapter:
                 warnings.append(f"Hook script missing: {script}")
                 result = IntegrationResult.ACTION_REQUIRED
                 message = "OverHaust hook configured but script is missing."
-                actions.append("python3 scripts/install_agent_integration.py --agent codex")
+                actions.append("overhaust connect codex")
             elif trust_label in {"NOT_TRUSTED", "PARTIAL"} and trust_known:
                 result = IntegrationResult.ACTION_REQUIRED
                 message = (
@@ -264,7 +264,7 @@ class CodexAdapter:
             hook = "MISSING"
             result = IntegrationResult.ACTION_REQUIRED
             message = "hooks.json exists but OverHaust UserPromptSubmit was not found."
-            actions.append("python3 scripts/install_agent_integration.py --agent codex")
+            actions.append("overhaust connect codex")
 
         if not envs and result != IntegrationResult.NOT_DETECTED:
             # Config without detectable binary — still report status

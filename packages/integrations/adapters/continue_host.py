@@ -181,7 +181,7 @@ class ContinueAdapter:
             hook_trust_required=False,
         )
 
-    def install(self, *, root=None, python: str = "python3", dry_run: bool = False) -> List[str]:
+    def install(self, *, root=None, python: Optional[str] = None, dry_run: bool = False) -> List[str]:
         base = root or repo_root()
         return [
             install_continue_mcp(root=base, python=python, dry_run=dry_run),
@@ -227,8 +227,7 @@ class ContinueAdapter:
                 "(no VS Code/JetBrains extension, cn CLI, or ~/.continue)."
             )
             actions.append(
-                "Install Continue, then: "
-                "python3 scripts/install_agent_integration.py --agent continue"
+                "Install Continue, then: overhaust connect continue"
             )
         elif mcp_ok and rule_ok:
             result = IntegrationResult.READY
@@ -242,7 +241,7 @@ class ContinueAdapter:
                 missing.append(".continue/rules/overhaust-context.md")
             message = "Missing: " + ", ".join(missing)
             actions.append(
-                "python3 scripts/install_agent_integration.py --agent continue"
+                "overhaust connect continue"
             )
 
         return IntegrationStatus(

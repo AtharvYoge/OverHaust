@@ -53,7 +53,7 @@ class CursorAdapter:
             hook_trust_required=False,
         )
 
-    def install(self, *, root=None, python: str = "python3", dry_run: bool = False) -> List[str]:
+    def install(self, *, root=None, python: Optional[str] = None, dry_run: bool = False) -> List[str]:
         base = root or repo_root()
         return [
             install_cursor_hooks(root=base, python=python, dry_run=dry_run),
@@ -92,7 +92,7 @@ class CursorAdapter:
         if not envs:
             result = IntegrationResult.NOT_DETECTED
             message = "Cursor host markers not found on this machine."
-            actions = ["Install Cursor, then: python3 scripts/install_agent_integration.py --agent cursor"]
+            actions = ["Install Cursor, then: overhaust connect cursor"]
         elif mcp_ok and rule_ok:
             result = IntegrationResult.READY
             message = "MCP + alwaysApply rule configured."
@@ -105,7 +105,7 @@ class CursorAdapter:
             if not rule_ok:
                 missing.append("alwaysApply rule")
             message = "Missing: " + ", ".join(missing)
-            actions = ["python3 scripts/install_agent_integration.py --agent cursor"]
+            actions = ["overhaust connect cursor"]
 
         return IntegrationStatus(
             adapter_id=self.id,
