@@ -348,6 +348,7 @@ def test_dart_fixture_seed_quikot_deliver():
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+@pytest.mark.embeddings
 def test_dart_fixture_seed_quikot_deliver_embeddings_on():
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as t:
         db = t.name
@@ -369,9 +370,6 @@ def test_dart_fixture_seed_quikot_deliver_embeddings_on():
         if tmp:
             import shutil
             shutil.rmtree(tmp, ignore_errors=True)
-
-
-test_dart_fixture_seed_quikot_deliver_embeddings_on.__pytestmark__ = pytest.mark.embeddings
 
 
 def test_dart_fixture_seed_quikot_deliver_communication_query():
