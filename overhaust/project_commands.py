@@ -186,6 +186,15 @@ def choose_project_id(
     return default_project_id(root)
 
 
+def project_id_for_root(root: Path, memory_store=None) -> str:
+    """Id ``init`` would use for ``root`` when the caller does not pass one.
+
+    Registered init metadata wins. Otherwise the directory name, with the
+    same validation and sanitizing as ``init``.
+    """
+    return choose_project_id(Path(root), None, memory_store)
+
+
 def run_project_index(
     project_id: str,
     root: Path,

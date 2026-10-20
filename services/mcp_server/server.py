@@ -23,6 +23,16 @@ import mcp.types as types
 logger = logging.getLogger("overhaust.mcp")
 
 
+def _package_version() -> str:
+    """Package version advertised in MCP initialize serverInfo.version."""
+    try:
+        from overhaust import __version__ as pkg_version
+    except Exception:
+        return "0.1.0a1"
+    version = str(pkg_version or "").strip()
+    return version or "0.1.0a1"
+
+
 def _json_schema_string(desc: str) -> Dict[str, Any]:
     return {"type": "string", "description": desc}
 
@@ -190,8 +200,15 @@ class OverhaustMCPServer:
         self.agent = OverhaustAgent("mcp-agent", memory_store=self.store)
         self.relevance = get_relevance_engine(self.store)
         self.estimator = TokenEstimator()
-        self.server = Server("overhaust", on_list_tools=self._list_tools,
-                             on_call_tool=self._call_tool)
+        # Project identity comes from tool arguments (root_path / project_id).
+        # Cursor does not apply mcp.json cwd, so this process must not use its
+        # working directory to find the project.
+        self.server = Server(
+            "overhaust",
+            version=_package_version(),
+            on_list_tools=self._list_tools,
+            on_call_tool=self._call_tool,
+        )
 
     async def _list_tools(self, ctx, params) -> types.ListToolsResult:
         return types.ListToolsResult(tools=TOOL_DEFS)

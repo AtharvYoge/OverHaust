@@ -24,6 +24,7 @@ host is a *consumer*. See docs/INTEGRATION_MANAGER.md.
 
 from __future__ import annotations
 
+import inspect
 import os
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
@@ -186,6 +187,22 @@ def _adapter_can_probe(adapter: Any) -> bool:
     return callable(getattr(adapter, "probe_emission", None))
 
 
+def _invoke(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Call ``fn``, dropping keywords it does not accept.
+
+    Host adapters share one manager. Extra arguments such as the Cursor
+    project directory are passed only to adapters that declare them.
+    """
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return fn(*args, **kwargs)
+    if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()):
+        return fn(*args, **kwargs)
+    accepted = {key: value for key, value in kwargs.items() if key in params}
+    return fn(*args, **accepted)
+
+
 # --------------------------------------------------------------------------- #
 # Manager
 # --------------------------------------------------------------------------- #
@@ -231,16 +248,21 @@ class IntegrationManager:
 
     # -- discovery ---------------------------------------------------------- #
 
-    def discover(self, adapter_ids: Optional[Sequence[str]] = None) -> List[HostRecord]:
+    def discover(
+        self,
+        adapter_ids: Optional[Sequence[str]] = None,
+        *,
+        project=None,
+    ) -> List[HostRecord]:
         wanted = set(adapter_ids) if adapter_ids else None
         records: List[HostRecord] = []
         for adapter in self.adapters():
             if wanted is not None and adapter.id not in wanted:
                 continue
-            records.append(self._inspect(adapter))
+            records.append(self._inspect(adapter, project=project))
         return records
 
-    def _inspect(self, adapter: Any) -> HostRecord:
+    def _inspect(self, adapter: Any, project=None) -> HostRecord:
         product = getattr(adapter, "product", adapter.id)
         error = ""
         envs: List[HostEnvironment] = []
@@ -253,7 +275,7 @@ class IntegrationManager:
         status: Optional[IntegrationStatus] = None
         if not error:
             try:
-                status = adapter.verify(_prefer_environment(envs))
+                status = _invoke(adapter.verify, _prefer_environment(envs), project=project)
             except Exception as exc:
                 error = f"verify failed: {exc}"
 
@@ -319,6 +341,7 @@ class IntegrationManager:
         python: Optional[str] = None,
         dry_run: bool = False,
         only_detected: bool = True,
+        project=None,
     ) -> List[ConnectOutcome]:
         """
         Install OverHaust into hosts via adapter.install().
@@ -360,7 +383,16 @@ class IntegrationManager:
                     )
                     continue
             try:
-                paths = list(adapter.install(root=root, python=python, dry_run=dry_run) or [])
+                paths = list(
+                    _invoke(
+                        adapter.install,
+                        root=root,
+                        python=python,
+                        dry_run=dry_run,
+                        project=project,
+                    )
+                    or []
+                )
             except Exception as exc:
                 outcomes.append(
                     ConnectOutcome(
@@ -371,7 +403,7 @@ class IntegrationManager:
                     )
                 )
                 continue
-            record = self._inspect(adapter)
+            record = self._inspect(adapter, project=project)
             outcomes.append(
                 ConnectOutcome(
                     adapter_id=adapter.id,
@@ -390,13 +422,14 @@ class IntegrationManager:
         adapter_ids: Optional[Sequence[str]] = None,
         *,
         dry_run: bool = False,
+        project=None,
     ) -> List[DisconnectOutcome]:
         """Remove OverHaust-owned config via adapter.uninstall(); nothing else."""
         outcomes: List[DisconnectOutcome] = []
         for adapter in self._resolve_targets(adapter_ids):
             product = getattr(adapter, "product", adapter.id)
             try:
-                removed = list(adapter.uninstall(dry_run=dry_run) or [])
+                removed = list(_invoke(adapter.uninstall, dry_run=dry_run, project=project) or [])
             except Exception as exc:
                 outcomes.append(
                     DisconnectOutcome(adapter_id=adapter.id, product=product, error=str(exc))
@@ -418,10 +451,11 @@ class IntegrationManager:
         *,
         memory_store=None,
         include_projects: bool = True,
+        project=None,
     ) -> StatusReport:
         core = self._core_health(memory_store) if include_projects else {"ok": None}
         projects = core.pop("projects", []) if include_projects else []
-        hosts = self.discover(adapter_ids)
+        hosts = self.discover(adapter_ids, project=project)
         connected = [h for h in hosts if h.state in _CONNECTED_STATES]
         summary = (
             f"{len(connected)} connected host(s), "

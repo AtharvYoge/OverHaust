@@ -5,7 +5,7 @@ alwaysApply: true
 
 For every substantive repository task, call OverHaust MCP `get_relevant_context` **before** Glob, Grep, Read, or other repo exploration.
 
-Pass `prompt` (the user's task) and preferably `root_path` (the workspace/repository root of the indexed project). You may instead pass `project_id` when known (in this OverHaust monorepo: `overhaust`). Use the returned `context`. Explore the repo only for gaps it does not answer.
+Pass `prompt` (the user's task) and `root_path` set to the absolute project path `{{PROJECT_ROOT}}`. Pass `project_id` `{{PROJECT_ID}}` when a tool argument requires it. `project_id` comes from this project's init metadata, or from the project directory name using the same rules as `overhaust init` when it has not been initialized. Do not rely on the MCP process working directory: Cursor ignores `cwd` in `~/.cursor/mcp.json`. Use the returned `context`. Explore the repo only for gaps it does not answer.
 
 Do not call again for the same task unless evidence is insufficient or the task changes. Skip trivial chat that needs no repository knowledge. If `insufficient_evidence` or confidence is low, do not treat OverHaust as authoritative; verify important details with normal repo tools.
 

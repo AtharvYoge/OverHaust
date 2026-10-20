@@ -52,9 +52,10 @@ def run_doctor(
     *,
     manager: Optional[IntegrationManager] = None,
     probe_emission: bool = False,
+    project=None,
 ) -> DoctorReport:
     mgr = manager or IntegrationManager(probe_emission=probe_emission)
-    records = mgr.discover(adapter_ids)
+    records = mgr.discover(adapter_ids, project=project)
     rollup = _rollup(records)
     ready = sum(
         1 for r in records

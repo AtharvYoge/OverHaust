@@ -201,8 +201,12 @@ def test_stdio_roundtrip():
         proc.stdin.flush()
         line = proc.stdout.readline()
         resp = json.loads(line)
-        assert resp.get("result", {}).get("serverInfo", {}).get("name") == "overhaust", resp
-        print("✓ stdio initialize handshake ok:", resp["result"]["serverInfo"])
+        info = resp.get("result", {}).get("serverInfo", {})
+        assert info.get("name") == "overhaust", resp
+        from overhaust import __version__
+        assert info.get("version") == __version__, info
+        assert info.get("version"), info
+        print("✓ stdio initialize handshake ok:", info)
 
         req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
         proc.stdin.write(json.dumps(req) + "\n")
@@ -231,6 +235,20 @@ def test_stdio_roundtrip():
             os.unlink(db)
 
 
+def test_server_info_version_matches_package():
+    from overhaust import __version__
+
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as t:
+        db = t.name
+    try:
+        srv, _ = make_server(db)
+        options = srv.server.create_initialization_options()
+        assert options.server_version == __version__
+        assert options.server_version != ""
+    finally:
+        os.unlink(db)
+
+
 if __name__ == "__main__":
     print("Running MCP server tests...\n")
     test_create_project_and_remember()
@@ -240,5 +258,6 @@ if __name__ == "__main__":
     test_remember_supersedes()
     test_trace_code_flow_tool()
     test_unknown_tool_error()
+    test_server_info_version_matches_package()
     test_stdio_roundtrip()
     print("\n✓ All MCP server tests passed!")
