@@ -2,6 +2,8 @@
 import os
 import sys
 
+import pytest
+
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from packages.retrieval.embeddings import (
@@ -26,6 +28,7 @@ def test_get_embedding_provider_disabled():
     assert not p.is_available
 
 
+@pytest.mark.embeddings
 def test_fastembed_provider_optional():
     """Runs only when fastembed installed and embeddings enabled."""
     import pytest
@@ -39,6 +42,3 @@ def test_fastembed_provider_optional():
     vec = p.embed_query("test query for embeddings")
     assert len(vec) > 0
     assert all(isinstance(x, float) for x in vec[:5])
-
-
-test_fastembed_provider_optional.__pytestmark__ = __import__("pytest").mark.embeddings
