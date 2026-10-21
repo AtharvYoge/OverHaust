@@ -1,6 +1,8 @@
 # Development Guide
 
-This guide covers local setup, testing, and common development workflows for Overhaust.
+Private alpha testers should follow [docs/ALPHA.md](docs/ALPHA.md). Do not use `requirements.txt`, the API server, or the web app for that trial.
+
+This guide covers local setup, testing, and common development workflows for people changing OverHaust.
 
 ## Prerequisites
 
