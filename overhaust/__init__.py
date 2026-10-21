@@ -10,16 +10,18 @@ otherwise an existing ``<checkout>/data/overhaust_memory.db`` used in place
 ``~/.local/share/overhaust/overhaust_memory.db`` on Linux,
 ``~/.overhaust/overhaust_memory.db`` on macOS).
 
-Remaining checkout assumptions (later sprint items, not changed here):
+``overhaust connect cursor`` writes Cursor rules and project hooks into the
+user's project (``--project``, or the git root from the working directory)
+and records that path under ``~/.overhaust``. The home directory and paths
+inside ``~/.cursor`` are refused. ``PYTHONPATH`` and ``OVERHAUST_ROOT`` in
+``~/.cursor/mcp.json`` stay on the package directory so the server can import
+after a wheel install. Cursor ignores ``cwd`` in that file; the project rule
+tells the agent to pass ``root_path``.
 
-- ``overhaust connect`` still treats the directory above this package as the
-  project root it writes host files into (Cursor rules, Continue/Cline
-  project files) and records it as ``OVERHAUST_ROOT``. In a checkout that is
-  the repository root. After a wheel install it is ``site-packages``.
-  Installing those files into the user's project is S1-5.
-- When the checkout layout is present (``integrations/templates``,
-  ``scripts/integrations``), those files win. A wheel with no checkout falls
-  back to the copies shipped under this package.
+When the checkout layout is present (``integrations/templates``,
+``scripts/integrations``), those files win. A wheel with no checkout falls
+back to the copies shipped under this package. Continue and Cline project
+files still follow the directory above this package.
 """
 
 __version__ = "0.1.0a1"

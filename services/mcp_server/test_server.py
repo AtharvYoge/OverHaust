@@ -201,8 +201,13 @@ def test_stdio_roundtrip():
         proc.stdin.flush()
         line = proc.stdout.readline()
         resp = json.loads(line)
-        assert resp.get("result", {}).get("serverInfo", {}).get("name") == "overhaust", resp
-        print("✓ stdio initialize handshake ok:", resp["result"]["serverInfo"])
+        info = resp.get("result", {}).get("serverInfo", {})
+        assert info.get("name") == "overhaust", resp
+        from importlib.metadata import version as dist_version
+        expected = dist_version("overhaust")
+        assert info.get("version") == expected, info
+        assert info.get("version"), info
+        print("✓ stdio initialize handshake ok:", info)
 
         req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
         proc.stdin.write(json.dumps(req) + "\n")
@@ -231,6 +236,65 @@ def test_stdio_roundtrip():
             os.unlink(db)
 
 
+def test_server_info_version_matches_package():
+    from importlib.metadata import version as dist_version
+
+    expected = dist_version("overhaust")
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as t:
+        db = t.name
+    try:
+        srv, _ = make_server(db)
+        options = srv.server.create_initialization_options()
+        assert options.server_version == expected
+        assert options.server_version != ""
+    finally:
+        os.unlink(db)
+
+
+def test_dunder_version_matches_installed_metadata():
+    from importlib.metadata import version as dist_version
+    from overhaust import __version__
+
+    installed = dist_version("overhaust")
+    assert __version__ == installed
+    assert installed
+
+
+def test_package_version_prefers_distribution_metadata():
+    import importlib.metadata as metadata
+    from services.mcp_server.server import _package_version
+
+    original = metadata.version
+
+    def fake(name):
+        if name == "overhaust":
+            return "9.9.9-test"
+        return original(name)
+
+    metadata.version = fake
+    try:
+        assert _package_version() == "9.9.9-test"
+    finally:
+        metadata.version = original
+
+
+def test_package_version_falls_back_when_distribution_missing():
+    import importlib.metadata as metadata
+    from overhaust import __version__
+    from services.mcp_server.server import _package_version
+
+    original = metadata.version
+
+    def missing(name):
+        raise metadata.PackageNotFoundError(name)
+
+    metadata.version = missing
+    try:
+        assert _package_version() == __version__
+    finally:
+        metadata.version = original
+
+
 if __name__ == "__main__":
     print("Running MCP server tests...\n")
     test_create_project_and_remember()
@@ -240,5 +304,9 @@ if __name__ == "__main__":
     test_remember_supersedes()
     test_trace_code_flow_tool()
     test_unknown_tool_error()
+    test_server_info_version_matches_package()
+    test_dunder_version_matches_installed_metadata()
+    test_package_version_prefers_distribution_metadata()
+    test_package_version_falls_back_when_distribution_missing()
     test_stdio_roundtrip()
     print("\n✓ All MCP server tests passed!")

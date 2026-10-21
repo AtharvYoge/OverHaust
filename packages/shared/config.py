@@ -16,9 +16,10 @@ def project_root() -> Path:
     """Directory two levels above this file.
 
     In a source checkout that is the repository root. After a wheel install
-    the same walk lands on ``site-packages``. Host-install code still uses
-    this directory (moving those writes into the user's project is S1-5).
-    The SQLite database does not live here; see :func:`get_db_path`.
+    the same walk lands on ``site-packages``. Connect uses this directory as
+    the package root (templates and ``PYTHONPATH``). Cursor project files are
+    written to the user's project. The SQLite database does not live here;
+    see :func:`get_db_path`.
     """
     return Path(__file__).resolve().parents[2]
 

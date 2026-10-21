@@ -26,9 +26,12 @@ from typing import List, Optional, Sequence
 
 # Checkout: this file lives at <repo>/overhaust/cli.py, so parents[1] is the
 # repo root (same directory the old scripts/overhaust_cli.py used).
-# Wheel: parents[1] is site-packages. Connect still passes this directory
-# through as the install root (relocating those writes is S1-5). The SQLite
-# database is resolved separately by packages.shared.config.get_db_path.
+# Wheel: parents[1] is site-packages. Connect uses this directory as the
+# package root (templates, hook scripts, PYTHONPATH). Cursor project files
+# are written to the user's project (--project, or the git root / cwd).
+# That resolution happens only for Cursor, so another host is not blocked
+# when the working directory or --project cannot be a Cursor project.
+# The SQLite database is resolved separately by packages.shared.config.get_db_path.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -62,21 +65,37 @@ def _confirm(question: str, *, assume_yes: bool, stdin=None) -> bool:
 
 
 def cmd_doctor(args, mgr: IntegrationManager) -> int:
-    report = run_doctor(args.adapters, manager=mgr)
+    report = run_doctor(args.adapters, manager=mgr, project=args.project_path)
     _emit(report.to_dict(), args.json, format_doctor_report(report))
     return 1 if report.result in {"ACTION_REQUIRED", "UNSUPPORTED"} else 0
 
 
 def cmd_status(args, mgr: IntegrationManager) -> int:
-    report = mgr.status(args.adapters)
+    report = mgr.status(args.adapters, project=args.project_path)
     _emit(report.to_dict(), args.json, format_status(report))
     return 0
 
 
 def cmd_integrations(args, mgr: IntegrationManager) -> int:
-    records = mgr.discover(args.adapters)
+    records = mgr.discover(args.adapters, project=args.project_path)
     _emit([r.to_dict() for r in records], args.json, format_integrations(records, verbose=args.verbose))
     return 0
+
+
+def _cursor_project_argument(args) -> Optional[str]:
+    """Raw ``--project`` string, and only when Cursor is in scope.
+
+    Non-Cursor commands do not resolve a project, so a missing path or the
+    home directory does not stop ``overhaust connect codex``.
+    """
+    selected = _selected_hosts(args)
+    if selected is not None and "cursor" not in selected:
+        return None
+    raw = getattr(args, "project", None)
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    return text or None
 
 
 def _selected_hosts(args) -> Optional[List[str]]:
@@ -96,7 +115,7 @@ def _selected_hosts(args) -> Optional[List[str]]:
 
 
 def cmd_connect(args, mgr: IntegrationManager) -> int:
-    records = mgr.discover()
+    records = mgr.discover(project=args.project_path)
     if not args.json:
         print(format_integrations(records), end="")
 
@@ -121,6 +140,7 @@ def cmd_connect(args, mgr: IntegrationManager) -> int:
         python=resolve_python(args.python),
         dry_run=args.dry_run,
         only_detected=False,
+        project=args.project_path,
     )
     _emit(
         [o.to_dict() for o in outcomes],
@@ -138,7 +158,7 @@ def cmd_disconnect(args, mgr: IntegrationManager) -> int:
     ):
         print("Aborted.")
         return 2
-    outcomes = mgr.disconnect(targets, dry_run=args.dry_run)
+    outcomes = mgr.disconnect(targets, dry_run=args.dry_run, project=args.project_path)
     _emit(
         [o.to_dict() for o in outcomes],
         args.json,
@@ -155,6 +175,15 @@ def _common(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--probe-emission", action="store_true",
                         help="run local hook emission probes (does not prove model consumption)")
+    parser.add_argument(
+        "--project",
+        default=None,
+        help=(
+            "Cursor project root for rules and hooks "
+            "(default: git root from the working directory, else the working directory). "
+            "Ignored for other hosts. Refuses the home directory and paths inside ~/.cursor."
+        ),
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -262,6 +291,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if not getattr(args, "needs_manager", True):
         return args.fn(args)
+    # Cursor resolves this itself. Other hosts never see it.
+    args.project_path = _cursor_project_argument(args)
     mgr = IntegrationManager(probe_emission=args.probe_emission)
     return args.fn(args, mgr)
 

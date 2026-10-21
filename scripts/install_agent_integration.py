@@ -36,19 +36,42 @@ def main() -> int:
         help="Python executable written into host config (default: this interpreter)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Print paths only, do not write")
+    parser.add_argument(
+        "--project",
+        default=None,
+        help=(
+            "project root for Cursor rules and hooks "
+            "(default: git root from the working directory, else the working directory)"
+        ),
+    )
     args = parser.parse_args()
+
+    project = None
+    if args.agent in {"cursor", "all"}:
+        from overhaust.project_commands import ProjectCommandError, resolve_root
+
+        try:
+            project = resolve_root(args.project)
+        except ProjectCommandError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return exc.exit_code
 
     script = hook_script_path(ROOT)
     if not script.exists():
         print(f"ERROR: hook script missing: {script}", file=sys.stderr)
         return 1
 
-    paths = install_agent(
-        args.agent,
-        root=ROOT,
-        python=args.python,
-        dry_run=args.dry_run,
-    )
+    try:
+        paths = install_agent(
+            args.agent,
+            root=ROOT,
+            python=args.python,
+            dry_run=args.dry_run,
+            project=project,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
     for path in paths:
         if args.dry_run:

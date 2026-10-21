@@ -44,6 +44,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("OVERHAUST_DB_PATH", raising=False)
     monkeypatch.setattr("overhaust.cli.ROOT", project)
+    monkeypatch.chdir(project)
     return home, project
 
 

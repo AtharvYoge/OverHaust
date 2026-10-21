@@ -4,11 +4,13 @@ Install OverHaust agent hook integrations (Codex, Claude Code, Cursor).
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import shlex
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -326,6 +328,356 @@ def _strip_overhaust_hook_commands(hooks: Dict[str, Any]) -> Dict[str, Any]:
     return stripped
 
 
+CURSOR_RULE_FILENAME = "overhaust-context.mdc"
+_MCP_SERVER_NAME = "overhaust"
+_ABSENT = object()
+# Distinctive sentence from the Cursor hooks template. A hooks file that
+# carries this description and no user commands is OverHaust's file.
+_CURSOR_HOOK_DESCRIPTION_MARK = "beforeSubmitPrompt is not a model-injection path"
+_CURSOR_HOOK_OWNED_KEYS = {"version", "description", "hooks"}
+_CURSOR_PROJECT_STATE = "cursor-project.json"
+
+
+def cursor_rule_path(project: Path) -> Path:
+    """Project Cursor rule written by connect and removed by disconnect."""
+    return Path(project) / ".cursor" / "rules" / CURSOR_RULE_FILENAME
+
+
+def cursor_hooks_path(project: Path) -> Path:
+    return Path(project) / ".cursor" / "hooks.json"
+
+
+def _absolute_directory(path: Path) -> Path:
+    return Path(path).expanduser().resolve()
+
+
+def _is_within(child: Path, parent: Path) -> bool:
+    """True when ``child`` is ``parent`` or a directory inside it."""
+    try:
+        Path(child).resolve().relative_to(Path(parent).resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _reject_unsafe_cursor_project(project: Path) -> Path:
+    """Refuse the home directory and anything inside ``~/.cursor``.
+
+    Project rules and hooks are written under ``<project>/.cursor``. Using
+    the home directory would overwrite ``~/.cursor/hooks.json`` and
+    ``~/.cursor/rules``.
+    """
+    root = _absolute_directory(project)
+    home = Path.home().resolve()
+    cursor_dir = (home / ".cursor").resolve()
+    if root == home or root == cursor_dir or _is_within(root, cursor_dir):
+        raise ValueError(
+            f"refusing to use {root} as the Cursor project: "
+            "it is the home directory or inside ~/.cursor. "
+            "Pass --project with the repository to connect."
+        )
+    return root
+
+
+def _refuse_cursor_global_project_file(path: Path) -> None:
+    """Block writes of project hooks or rules into the user-global Cursor dir."""
+    cursor_dir = (Path.home() / ".cursor").resolve()
+    try:
+        resolved = Path(path).expanduser().resolve()
+    except OSError:
+        resolved = Path(os.path.expanduser(str(path)))
+    rules = cursor_dir / "rules"
+    if resolved == cursor_dir / "hooks.json" or resolved == rules or _is_within(resolved, rules):
+        raise ValueError(
+            f"refusing to write {resolved}: Cursor project files must not be written "
+            "under ~/.cursor. Pass --project with the repository to connect."
+        )
+
+
+def _cursor_destination(project: Optional[Path]) -> Path:
+    """User project that receives Cursor rules and hooks.
+
+    A project is required. The package root is not a fallback destination.
+    """
+    if project is None or not str(project).strip():
+        raise ValueError(
+            "Cursor project is required. Pass --project with the repository to connect."
+        )
+    return _reject_unsafe_cursor_project(Path(project))
+
+
+def cursor_project_state_path() -> Path:
+    """Record of the project last connected for Cursor, under ``~/.overhaust``."""
+    return Path.home() / ".overhaust" / _CURSOR_PROJECT_STATE
+
+
+def read_cursor_project_path() -> Optional[Path]:
+    path = cursor_project_state_path()
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("project")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return Path(raw)
+
+
+def record_cursor_project(project: Path) -> None:
+    _write_json(cursor_project_state_path(), {"project": str(_absolute_directory(project))})
+
+
+def forget_cursor_project(project: Path) -> None:
+    recorded = read_cursor_project_path()
+    if recorded is None:
+        return
+    try:
+        same = recorded.expanduser().resolve() == Path(project).expanduser().resolve()
+    except OSError:
+        same = os.path.abspath(os.path.expanduser(str(recorded))) == os.path.abspath(
+            os.path.expanduser(str(project))
+        )
+    if same:
+        cursor_project_state_path().unlink(missing_ok=True)
+
+
+def resolve_cursor_project(
+    project: Optional[object] = None,
+    *,
+    cwd: Optional[Path] = None,
+    use_recorded: bool = False,
+) -> Path:
+    """Resolve the Cursor project, refusing home and ``~/.cursor``.
+
+    ``--project`` wins. Disconnect with no ``--project`` uses the path
+    recorded at connect time so a later working directory does not retarget
+    the cleanup. Otherwise the git root (or the working directory) is used.
+    """
+    from overhaust.project_commands import resolve_root
+
+    explicit = project is not None and str(project).strip()
+    if use_recorded and not explicit:
+        recorded = read_cursor_project_path()
+        if recorded is not None:
+            return _reject_unsafe_cursor_project(recorded)
+    start = Path(cwd) if cwd is not None else Path.cwd()
+    if not explicit:
+        try:
+            start_resolved = start.expanduser().resolve()
+        except OSError as exc:
+            detail = exc.strerror or str(exc)
+            raise ValueError(f"cannot resolve the working directory: {detail}") from exc
+        home = Path.home().resolve()
+        if start_resolved == home and not (start_resolved / ".git").exists():
+            raise ValueError(
+                "refusing to use the home directory as the Cursor project "
+                "(no git root, and the working directory is home). "
+                "Pass --project with the repository to connect."
+            )
+    root = resolve_root(str(project).strip() if explicit else None, cwd=start)
+    return _reject_unsafe_cursor_project(root)
+
+
+def _render_cursor_rule(template: str, project: Path) -> str:
+    """Fill project identity. Unknown placeholders are left untouched."""
+    from overhaust.project_commands import project_id_for_root
+
+    absolute = _absolute_directory(project)
+    project_id = project_id_for_root(absolute)
+    return (
+        template.replace("{{PROJECT_ID}}", project_id)
+        .replace("{{PROJECT_ROOT}}", str(absolute))
+    )
+
+
+def assess_cursor_rule(project: Path) -> tuple:
+    """Return ``(ok, detail)`` for the project Cursor rule."""
+    from overhaust.project_commands import ProjectCommandError, project_id_for_root
+
+    root = _absolute_directory(project)
+    path = cursor_rule_path(root)
+    if not path.is_file():
+        return False, f"project rule missing: {path}"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        detail = exc.strerror or str(exc)
+        return False, f"project rule unreadable: {path} ({detail})"
+    try:
+        project_id = project_id_for_root(root)
+    except ProjectCommandError as exc:
+        return False, str(exc)
+    except Exception as exc:
+        return False, f"could not resolve project id: {exc}"
+    absolute = str(root)
+    missing = []
+    if "alwaysApply: true" not in text:
+        missing.append("alwaysApply: true")
+    if "get_relevant_context" not in text:
+        missing.append("get_relevant_context")
+    if "root_path" not in text:
+        missing.append("root_path")
+    if absolute not in text:
+        missing.append("absolute root_path")
+    if project_id not in text:
+        missing.append(f"project_id {project_id}")
+    if missing:
+        return False, f"project rule {path} is missing {', '.join(missing)}"
+    return True, str(path)
+
+
+def command_is_executable(command: Any) -> bool:
+    """True when ``command`` is an existing executable file."""
+    if not isinstance(command, str) or not command.strip():
+        return False
+    command = command.strip()
+    if os.path.isabs(command):
+        candidate = Path(command)
+    else:
+        found = shutil.which(command)
+        if not found:
+            return False
+        candidate = Path(found)
+    try:
+        return candidate.is_file() and os.access(candidate, os.X_OK)
+    except OSError:
+        return False
+
+
+def read_overhaust_mcp_entry(path: Path) -> tuple:
+    """Return ``(entry_or_none, error)`` for the overhaust MCP server object.
+
+    A missing file is ``(None, "")``. Invalid JSON or a non-object
+    ``mcpServers`` value is reported in ``error`` and does not count as a
+    configured server. The word "overhaust" inside some other server does
+    not match.
+    """
+    if not path.is_file():
+        return None, ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return None, f"{path} is not valid JSON ({exc})"
+    except OSError as exc:
+        detail = exc.strerror or str(exc)
+        return None, f"cannot read {path} ({detail})"
+    if not isinstance(data, dict):
+        return None, f"{path} is not a JSON object"
+    servers = data.get("mcpServers")
+    if servers is None:
+        return None, ""
+    if not isinstance(servers, dict):
+        return None, f"{path} mcpServers is not an object"
+    entry = servers.get(_MCP_SERVER_NAME)
+    if entry is None:
+        return None, ""
+    if not isinstance(entry, dict):
+        return None, f"{path} mcpServers.{_MCP_SERVER_NAME} is not an object"
+    return entry, ""
+
+
+def _write_json(path: Path, data: Dict[str, Any]) -> None:
+    """Atomically replace JSON, keeping the previous mode and any symlink.
+
+    ``os.replace`` on a symlink path replaces the link itself. When ``path``
+    is a symlink, the bytes are written to the resolved target so the link
+    stays a link. An existing file's mode is copied onto the temporary file
+    before that replace.
+    """
+    destination = Path(path)
+    if destination.is_symlink():
+        destination = Path(os.path.realpath(destination))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    temporary = destination.with_name(destination.name + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    try:
+        if destination.exists():
+            shutil.copymode(destination, temporary)
+        os.replace(temporary, destination)
+    except Exception:
+        if temporary.exists():
+            temporary.unlink()
+        raise
+
+
+def _load_json_object(path: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path} is not valid JSON; refusing to overwrite it ({exc})") from exc
+    except OSError as exc:
+        detail = exc.strerror or str(exc)
+        raise ValueError(f"cannot read {path} ({detail})") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} is not a JSON object; refusing to overwrite it")
+    return data
+
+
+def _timestamped_backup_path(path: Path) -> Path:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    candidate = path.with_name(f"{path.name}.bak.{stamp}")
+    index = 0
+    while candidate.exists():
+        index += 1
+        candidate = path.with_name(f"{path.name}.bak.{stamp}.{index}")
+    return candidate
+
+
+def _brief(value: Any) -> str:
+    if value is _ABSENT:
+        return "(absent)"
+    try:
+        text = json.dumps(value, ensure_ascii=False)
+    except TypeError:
+        text = str(value)
+    if len(text) > 300:
+        return text[:297] + "..."
+    return text
+
+
+def _changed_lines(old: Any, new: Dict[str, Any]) -> List[str]:
+    old_map = old if isinstance(old, dict) else {"value": old}
+    preferred = ["command", "args", "cwd", "env"]
+    keys: List[str] = []
+    for key in preferred:
+        if key in old_map or key in new:
+            keys.append(key)
+    for key in list(old_map) + list(new):
+        if key not in keys:
+            keys.append(key)
+    lines: List[str] = []
+    for key in keys:
+        before = old_map[key] if key in old_map else _ABSENT
+        after = new[key] if key in new else _ABSENT
+        if before != after:
+            lines.append(f"    {key}: {_brief(before)} -> {_brief(after)}")
+    return lines
+
+
+def _notice_mcp_replace(
+    path: Path,
+    old: Any,
+    new: Dict[str, Any],
+    *,
+    dry_run: bool,
+    backup: Optional[Path],
+) -> None:
+    action = "would replace" if dry_run else "replacing"
+    lines = [f'Warning: {action} existing Cursor MCP server "overhaust" in {path}']
+    if dry_run:
+        lines.append(f"  would back up to {backup}")
+    elif backup is not None:
+        lines.append(f"  backup: {backup}")
+    lines.append("  changed:")
+    lines.extend(_changed_lines(old, new))
+    print("\n".join(lines), file=sys.stderr)
+
+
 def install_cursor_hooks(
     target: Optional[str] = None,
     *,
@@ -333,20 +685,27 @@ def install_cursor_hooks(
     python: Optional[str] = None,
     project_local: bool = True,
     dry_run: bool = False,
+    project: Optional[Path] = None,
 ) -> str:
     """Write Cursor hooks.json without OverHaust model-injection commands.
 
     Cursor Agent context comes from MCP get_relevant_context + alwaysApply rules.
+    Project hooks are written under ``project`` (the user's repository), not
+    under the package install root.
     """
-    base = root or repo_root()
+    package = root or repo_root()
     if target:
         path = target
-    elif project_local:
-        path = str(base / ".cursor" / "hooks.json")
+    elif not project_local:
+        raise ValueError(
+            "refusing to write ~/.cursor/hooks.json. "
+            "Pass --project with the repository to connect."
+        )
     else:
-        path = os.path.expanduser("~/.cursor/hooks.json")
+        path = str(cursor_hooks_path(_cursor_destination(project)))
+    _refuse_cursor_global_project_file(Path(path))
 
-    incoming = _load_rendered_template("cursor/hooks.json", base, python)
+    incoming = _load_rendered_template("cursor/hooks.json", package, python)
 
     existing: Dict[str, Any] = {}
     if os.path.exists(path):
@@ -375,6 +734,23 @@ def install_cursor_hooks(
     return path
 
 
+def ensure_cursor_mcp_editable(target: Optional[str] = None) -> None:
+    """Refuse to continue when ``mcp.json`` cannot be updated safely.
+
+    A missing file is fine. Invalid JSON, a non-object document, or a
+    non-object ``mcpServers`` value raises before any host file is written.
+    """
+    path = Path(os.path.expanduser(target or "~/.cursor/mcp.json"))
+    if not path.is_file():
+        return
+    data = _load_json_object(path)
+    raw_servers = data.get("mcpServers", {})
+    if raw_servers is None:
+        return
+    if not isinstance(raw_servers, dict):
+        raise ValueError(f"{path} mcpServers is not an object; refusing to overwrite it")
+
+
 def install_cursor_mcp(
     target: Optional[str] = None,
     *,
@@ -382,28 +758,61 @@ def install_cursor_mcp(
     python: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
-    base = root or repo_root()
-    path = os.path.expanduser(target or "~/.cursor/mcp.json")
-    incoming = _load_rendered_template("cursor/mcp.json", base, python)
+    """Merge the OverHaust server into ~/.cursor/mcp.json.
 
-    existing: Dict[str, Any] = {}
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as fh:
-            existing = json.load(fh)
+    ``root`` is the package or checkout directory substituted into
+    PYTHONPATH. It is not a project working directory. Cursor ignores
+    ``cwd`` in this file, so the generated entry does not set one.
 
-    merged = dict(existing)
-    servers = dict(existing.get("mcpServers", {}))
-    servers["overhaust"] = incoming["mcpServers"]["overhaust"]
+    Replacing an existing ``overhaust`` entry that differs writes a
+    timestamped backup of the current file first and prints a notice of
+    what changed. Other servers are preserved as JSON values. An identical
+    entry is left untouched, including its bytes.
+    """
+    package = root or repo_root()
+    path = Path(os.path.expanduser(target or "~/.cursor/mcp.json"))
+    incoming = _load_rendered_template("cursor/mcp.json", package, python)
+    new_entry = incoming["mcpServers"][_MCP_SERVER_NAME]
+
+    data: Dict[str, Any] = {}
+    if path.is_file():
+        data = _load_json_object(path)
+    raw_servers = data.get("mcpServers", {})
+    if raw_servers is None:
+        raw_servers = {}
+    if not isinstance(raw_servers, dict):
+        raise ValueError(f"{path} mcpServers is not an object; refusing to overwrite it")
+
+    old_entry = raw_servers.get(_MCP_SERVER_NAME, _ABSENT)
+    if old_entry is not _ABSENT and old_entry == new_entry:
+        return str(path)
+
+    if old_entry is not _ABSENT:
+        backup = _timestamped_backup_path(path)
+        if dry_run:
+            _notice_mcp_replace(path, old_entry, new_entry, dry_run=True, backup=backup)
+            return str(path)
+        shutil.copy2(path, backup)
+        _notice_mcp_replace(path, old_entry, new_entry, dry_run=False, backup=backup)
+    elif dry_run:
+        return str(path)
+
+    servers = dict(raw_servers)
+    servers[_MCP_SERVER_NAME] = new_entry
+    merged = dict(data)
     merged["mcpServers"] = servers
+    _write_json(path, merged)
+    return str(path)
 
+
+def _notice_rule_replace(path: Path, *, dry_run: bool, backup: Path) -> None:
+    action = "would replace" if dry_run else "replacing"
+    lines = [f"Warning: {action} existing Cursor rule {path}"]
     if dry_run:
-        return path
-
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(merged, fh, indent=2)
-        fh.write("\n")
-    return path
+        lines.append(f"  would back up to {backup}")
+    else:
+        lines.append(f"  backup: {backup}")
+    print("\n".join(lines), file=sys.stderr)
 
 
 def install_cursor_rules(
@@ -411,20 +820,173 @@ def install_cursor_rules(
     *,
     root: Optional[Path] = None,
     dry_run: bool = False,
+    project: Optional[Path] = None,
 ) -> str:
-    base = root or repo_root()
+    """Write the alwaysApply rule into the user's project, not the install root.
+
+    A differing existing rule is copied to a timestamped backup first, and a
+    warning is printed. Identical bytes are left untouched.
+    """
+    package = root or repo_root()
+    destination = _cursor_destination(project)
     if target:
         path = Path(target)
     else:
-        path = base / ".cursor" / "rules" / "overhaust-context.mdc"
+        path = cursor_rule_path(destination)
+    _refuse_cursor_global_project_file(path)
 
-    src = _template_file("cursor/rules/overhaust-context.mdc", base)
-    if dry_run:
+    rendered = _render_cursor_rule(
+        _load_template("cursor/rules/overhaust-context.mdc", package),
+        destination,
+    )
+    if not rendered.endswith("\n"):
+        rendered += "\n"
+    new_bytes = rendered.encode("utf-8")
+    if path.is_file():
+        current = path.read_bytes()
+        if current == new_bytes:
+            return str(path)
+        backup = _timestamped_backup_path(path)
+        if dry_run:
+            _notice_rule_replace(path, dry_run=True, backup=backup)
+            return str(path)
+        shutil.copy2(path, backup)
+        _notice_rule_replace(path, dry_run=False, backup=backup)
+    elif dry_run:
         return str(path)
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, path)
+    path.write_text(rendered, encoding="utf-8")
     return str(path)
+
+
+def uninstall_cursor_mcp(
+    target: Optional[str] = None,
+    *,
+    dry_run: bool = False,
+) -> Optional[str]:
+    """Remove only the ``overhaust`` MCP server. Leave every other entry.
+
+    Other servers are preserved as parsed JSON values (key order kept). The
+    file is not rewritten when OverHaust is not present, so those bytes stay
+    as they were. Invalid JSON is left untouched and reported.
+    """
+    path = Path(os.path.expanduser(target or "~/.cursor/mcp.json"))
+    if not path.is_file():
+        return None
+    data = _load_json_object(path)
+    raw_servers = data.get("mcpServers")
+    if raw_servers is None:
+        return None
+    if not isinstance(raw_servers, dict):
+        raise ValueError(f"{path} mcpServers is not an object; refusing to overwrite it")
+    if _MCP_SERVER_NAME not in raw_servers:
+        return None
+    if dry_run:
+        return str(path)
+    servers = dict(raw_servers)
+    del servers[_MCP_SERVER_NAME]
+    updated = dict(data)
+    updated["mcpServers"] = servers
+    _write_json(path, updated)
+    return str(path)
+
+
+def _cursor_hooks_only_overhaust(data: Dict[str, Any]) -> bool:
+    """True when the hooks file has no user commands or extra settings."""
+    if set(data) - _CURSOR_HOOK_OWNED_KEYS:
+        return False
+    hooks = data.get("hooks") or {}
+    if not isinstance(hooks, dict):
+        return False
+    if _strip_overhaust_hook_commands(hooks):
+        return False
+    description = data.get("description", "")
+    if isinstance(description, str) and _CURSOR_HOOK_DESCRIPTION_MARK in description:
+        return True
+    return bool(hooks)
+
+
+def uninstall_cursor_hooks(
+    project: Path,
+    *,
+    dry_run: bool = False,
+) -> Optional[str]:
+    """Drop OverHaust hook entries. Delete the file when nothing user-owned remains.
+
+    Invalid JSON is left byte-identical. A file that still has user commands
+    is rewritten with only those commands.
+    """
+    path = cursor_hooks_path(_absolute_directory(project))
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    stripped = _strip_overhaust_hook_commands(hooks)
+    if _cursor_hooks_only_overhaust(data):
+        if not dry_run:
+            path.unlink()
+        return str(path)
+    if stripped == hooks:
+        return None
+    if dry_run:
+        return str(path)
+    updated = dict(data)
+    updated["hooks"] = stripped
+    _write_json(path, updated)
+    return str(path)
+
+
+def _remove_dir_if_empty(directory: Path, *, dry_run: bool) -> Optional[str]:
+    if not directory.is_dir():
+        return None
+    try:
+        if any(directory.iterdir()):
+            return None
+    except OSError:
+        return None
+    if not dry_run:
+        directory.rmdir()
+    return str(directory)
+
+
+def uninstall_cursor(
+    *,
+    project: Path,
+    mcp_target: Optional[str] = None,
+    dry_run: bool = False,
+) -> List[str]:
+    """Remove the Cursor MCP entry, project rule, and OverHaust project hooks.
+
+    User hook commands stay in ``.cursor/hooks.json``. The hooks file is
+    deleted only when it contains nothing but OverHaust entries. ``.cursor/rules``
+    and ``.cursor`` are removed when that leaves them empty.
+    """
+    removed: List[str] = []
+    root = _absolute_directory(project)
+    mcp_path = uninstall_cursor_mcp(mcp_target, dry_run=dry_run)
+    if mcp_path:
+        removed.append(mcp_path)
+    hooks_path = uninstall_cursor_hooks(root, dry_run=dry_run)
+    if hooks_path:
+        removed.append(hooks_path)
+    rule = cursor_rule_path(root)
+    if rule.is_file():
+        removed.append(str(rule))
+        if not dry_run:
+            rule.unlink()
+    rules_dir = _remove_dir_if_empty(root / ".cursor" / "rules", dry_run=dry_run)
+    if rules_dir:
+        removed.append(rules_dir)
+    cursor_dir = _remove_dir_if_empty(root / ".cursor", dry_run=dry_run)
+    if cursor_dir:
+        removed.append(cursor_dir)
+    return removed
 
 
 def install_continue_mcp(
@@ -599,24 +1161,61 @@ def uninstall_claude(
     return path
 
 
+def _install_adapter(
+    adapter: Any,
+    *,
+    root: Optional[Path],
+    python: str,
+    dry_run: bool,
+    project: Optional[Path],
+) -> List[str]:
+    kwargs: Dict[str, Any] = {"root": root, "python": python, "dry_run": dry_run}
+    try:
+        params = inspect.signature(adapter.install).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if project is not None and "project" in params:
+        kwargs["project"] = project
+    return list(adapter.install(**kwargs) or [])
+
+
 def install_agent(
     agent: str,
     *,
     root: Optional[Path] = None,
     python: Optional[str] = None,
     dry_run: bool = False,
+    project: Optional[Path] = None,
 ) -> List[str]:
-    """Install integration for one host adapter; returns list of written paths."""
+    """Install integration for one host adapter; returns list of written paths.
+
+    ``project`` is the user's repository for hosts that write project files
+    (Cursor rules and hooks). Other adapters ignore it.
+    """
     from packages.integrations.adapters.registry import get_adapter, list_adapters
 
     python = resolve_python(python)
     if agent == "all":
         written: List[str] = []
         for adapter in list_adapters():
-            written.extend(adapter.install(root=root, python=python, dry_run=dry_run))
+            written.extend(
+                _install_adapter(
+                    adapter,
+                    root=root,
+                    python=python,
+                    dry_run=dry_run,
+                    project=project,
+                )
+            )
         return written
 
     adapter = get_adapter(agent)
     if adapter is None:
         raise ValueError(f"unsupported agent: {agent}")
-    return adapter.install(root=root, python=python, dry_run=dry_run)
+    return _install_adapter(
+        adapter,
+        root=root,
+        python=python,
+        dry_run=dry_run,
+        project=project,
+    )
