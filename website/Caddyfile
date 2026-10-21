@@ -1,0 +1,6 @@
+# Example only. Replace the domain, then point DNS at this host.
+# Caddy gets a certificate automatically when ports 80 and 443 are open.
+example.com {
+  encode gzip
+  reverse_proxy web:3000
+}

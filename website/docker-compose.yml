@@ -1,0 +1,19 @@
+services:
+  web:
+    build:
+      context: .
+      args:
+        SITE_URL: ${SITE_URL:-http://localhost:3000}
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      SITE_DATABASE_PATH: /data/site.db
+      NODE_ENV: production
+    volumes:
+      - site-data:/data
+    restart: unless-stopped
+
+volumes:
+  site-data:
