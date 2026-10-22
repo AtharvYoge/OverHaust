@@ -56,6 +56,8 @@ The index stays on your machine.
 - Linux: `$XDG_DATA_HOME/overhaust/overhaust_memory.db`, or `~/.local/share/overhaust/overhaust_memory.db`
 - `OVERHAUST_DB_PATH` overrides both
 
+Connect records the connected project path in `~/.overhaust/cursor-project.json` so disconnect can find it.
+
 Connect also writes `~/.cursor/mcp.json`, `.cursor/rules/overhaust-context.mdc`, and project hooks inside the repository you indexed. The rule contains that repository's absolute path. Do not commit `.cursor/` during the trial. There is no telemetry. Do not send your repository source, credentials, the database, or `mcp.json`.
 
 `overhaust doctor` and connect print local paths. Share a doctor transcript only if you want to, and redact paths first.
@@ -73,4 +75,4 @@ Reply with:
 
 Also send, if you agree: operating system, Python version, and Cursor version. Time to the first successful answer is useful.
 
-Stop and tell us before another person is invited if install or init fails, if disconnect removes an unrelated MCP server, or if connect writes outside the chosen project and `~/.cursor/mcp.json`. A thin answer on one question does not stop the trial.
+Stop and tell us before another person is invited if install or init fails, if disconnect removes an unrelated MCP server, or if connect writes outside the chosen project's `.cursor/` folder, `~/.cursor/mcp.json`, and OverHaust's own data directory (the database and `~/.overhaust/cursor-project.json`). A thin answer on one question does not stop the trial.
