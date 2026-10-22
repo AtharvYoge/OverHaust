@@ -1,18 +1,17 @@
 # Overhaust
 
-Overhaust is an AI memory and efficiency layer that helps AI agents avoid reprocessing redundant information, making your AI credits go further.
+## Your AI coding agent needs to understand your codebase.
 
-## Core Idea
+OverHaust is a local-first context layer that helps AI coding agents retrieve relevant project knowledge and work with better codebase context.
 
-AI agents waste enormous amounts of usage because they repeatedly process information they already know or do not need. Overhaust creates a persistent AI memory and efficiency layer that remembers what matters and gives an AI agent only the information it actually needs.
+[Explore the private alpha. Try it on your own repository. Help shape what comes next.](docs/ALPHA.md)
 
 ## Features
 
 - **Persistent Memory**: Stores project knowledge, decisions, and context locally
-- **Smart Context Assembly**: Given a task, retrieves only relevant information
-- **Token Estimation**: Estimates token usage to show potential savings
-- **Autonomous Agent**: Can understand tasks, retrieve context, and update memory
-- **REST API**: Full API for integration with AI agents and applications
+- **Context retrieval**: Given a task, assembles a context package from stored project knowledge
+- **Token estimation**: Estimates token counts for text (tiktoken). These counts are estimates, not provider billing.
+- **Agent runtime**: Retrieves stored project context and can update local memory
 - **Local-First**: Data stays on the user's machine by default
 
 ## Architecture
