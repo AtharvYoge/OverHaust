@@ -21,47 +21,28 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture.
 
 ## Getting Started
 
-### Prerequisites
+Private alpha uses Cursor on macOS or Linux. The steps are in [docs/ALPHA.md](docs/ALPHA.md).
 
-- Python 3.11+
-- Node.js 18+
-- (Optional) Docker
-
-### Backend Setup
+You need Python 3.11, Git, and access to this private repository. Do not install from `requirements.txt`. That file pulls the API server, the embeddings extra, and test tools. This trial does not use the REST API or the web app.
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/overhaust.git
-cd overhaust
-
-# Install Python dependencies
-python -m pip install -r requirements.txt
-
-# Start the API server from the repo root
-python -m services.api.main
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install "git+https://github.com/AtharvYoge/OverHaust.git@alpha/v0.1"
 ```
 
-The API will be available at http://localhost:8000 by default. Override the base URL with:
+In one of your own git repositories:
 
 ```bash
-export OVERHAUST_API_BASE_URL=http://localhost:8000
+overhaust init
+overhaust connect cursor -y
 ```
 
-### Frontend Setup
-
-```bash
-cd apps/web
-npm install
-VITE_API_BASE_URL=http://localhost:8000 npm run dev
-```
-
-## API Documentation
-
-Once the server is running, visit http://localhost:8000/docs for interactive API documentation.
+Reload MCP servers in Cursor, then follow the first-session checklist in [docs/ALPHA.md](docs/ALPHA.md).
 
 ## Development
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for development guidelines.
+People changing OverHaust itself should read [DEVELOPMENT.md](DEVELOPMENT.md). Alpha testers should stay on [docs/ALPHA.md](docs/ALPHA.md).
 
 ## License
 
