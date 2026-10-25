@@ -15,7 +15,33 @@ class FakeScored:
     score: float
     trust_score: Optional[float] = None
     trust_reasons: List[str] = field(default_factory=list)
+    reasons: List[str] = field(default_factory=list)
     memory: Dict[str, Any] = field(default_factory=dict)
+
+
+def _hit(score, reasons, *, path, symbol="", kind="function", trust=0.8):
+    return FakeScored(
+        score=score,
+        trust_score=trust,
+        reasons=list(reasons),
+        memory={
+            "metadata": {
+                "file_path": path,
+                "symbol_name": symbol,
+                "symbol_kind": kind,
+                "record_type": "indexed_symbol" if symbol else "indexed_file",
+            }
+        },
+    )
+
+
+def _label(assessment):
+    from packages.context.agent_context import _confidence_label
+
+    return _confidence_label(
+        assessment["insufficient_evidence"],
+        assessment["evidence_note"],
+    )
 
 
 def test_insufficient_when_empty():
@@ -24,10 +50,216 @@ def test_insufficient_when_empty():
     assert "Needs more information" in r["evidence_note"]
 
 
+def test_below_threshold_stays_insufficient():
+    r = assess_evidence(
+        [_hit(0.1, ["keyword 'point'"], path="src/geometry/shapes.ts", symbol="Point", kind="class")],
+        "Where is the application's entry point?",
+    )
+    assert r["insufficient_evidence"] is True
+    assert "nothing relevant" in r["evidence_note"]
+
+
 def test_sufficient_with_good_evidence():
     r = assess_evidence([FakeScored(score=0.8, trust_score=0.7)], "websocket")
     assert r["insufficient_evidence"] is False
     assert r["evidence_note"] == ""
+    assert _label(r) == "high"
+
+
+def test_entry_point_without_anchor_is_low_confidence():
+    """Keyword hits, however many, do not answer an entry-point question."""
+    hits = [
+        _hit(3.5, ["keyword 'application'"], path="src/service.ts", symbol="load"),
+        _hit(3.5, ["keyword 'application'"], path="src/service.ts", symbol="save"),
+        _hit(3.3, ["keyword 'point'"], path="src/service.ts", symbol="audit"),
+    ]
+    assessment = assess_evidence(hits, "Where is the application's entry point?")
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"].startswith("Low confidence —")
+    assert _label(assessment) == "low"
+
+
+def test_entry_anchor_permits_high_confidence():
+    assessment = assess_evidence(
+        [_hit(5.5, ["anchor: entry symbol"], path="src/main.rs", symbol="main")],
+        "Where is the application's entry point?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"] == ""
+    assert _label(assessment) == "high"
+
+
+def test_point_symbol_alone_does_not_answer_entry_point():
+    assessment = assess_evidence(
+        [
+            _hit(
+                2.8,
+                ["keyword 'point'", "symbol name 'point'", "domain boost +0.8"],
+                path="src/geometry/shapes.ts",
+                symbol="Point",
+                kind="class",
+            )
+        ],
+        "Where is the application's entry point?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"].startswith("Low confidence —")
+    assert "entry point" in assessment["evidence_note"]
+    assert _label(assessment) == "low"
+
+
+def test_repository_symbols_alone_are_low_confidence():
+    assessment = assess_evidence(
+        [
+            _hit(
+                3.8,
+                ["keyword 'repository'", "symbol name 'repository'", "path match"],
+                path="src/data/company-repository.ts",
+                symbol="CompanyRepository",
+                kind="interface",
+            )
+        ],
+        "What does this repository do?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"].startswith("Low confidence —")
+    assert _label(assessment) == "low"
+
+
+def test_repository_overview_anchor_permits_high_confidence():
+    assessment = assess_evidence(
+        [_hit(6.0, ["anchor: repository overview"], path="README.md", symbol="")],
+        "What does this repository do?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"] == ""
+    assert _label(assessment) == "high"
+
+
+def test_model_definition_question_is_high_without_migration():
+    assessment = assess_evidence(
+        [
+            _hit(
+                6.2,
+                ["keyword 'document'", "symbol name 'document'", "symbol name 'commercial'"],
+                path="src/documents/model.ts",
+                symbol="CommercialDocument",
+                kind="interface",
+            )
+        ],
+        "Where is the CommercialDocument model defined?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"] == ""
+    assert _label(assessment) == "high"
+
+
+def test_model_question_without_definition_is_low_confidence():
+    assessment = assess_evidence(
+        [
+            _hit(
+                4.0,
+                ["keyword 'document'", "path match"],
+                path="src/documents/service.ts",
+                symbol="loadDocument",
+                kind="function",
+            )
+        ],
+        "Where is the document model defined?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"].startswith("Low confidence —")
+    assert "model definition" in assessment["evidence_note"]
+    assert _label(assessment) == "low"
+
+
+def test_database_schema_question_with_migration_anchor_is_high():
+    assessment = assess_evidence(
+        [
+            _hit(
+                6.0,
+                ["keyword 'document'", "symbol name 'document'", "anchor: schema migration"],
+                path="migrations/0001_documents.sql",
+                symbol="documents",
+                kind="function",
+            )
+        ],
+        "Where is the documents database schema defined?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"] == ""
+    assert _label(assessment) == "high"
+
+
+def test_object_schema_question_does_not_require_a_migration():
+    assessment = assess_evidence(
+        [
+            _hit(
+                6.2,
+                ["keyword 'document'", "symbol name 'document'"],
+                path="src/documents/model.ts",
+                symbol="CommercialDocument",
+                kind="interface",
+            )
+        ],
+        "Where is the primary commercial-document object/schema defined?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"] == ""
+    assert _label(assessment) == "high"
+
+
+def test_model_and_migration_question_is_partial_without_both():
+    model = _hit(
+        6.2,
+        ["keyword 'document'", "symbol name 'document'"],
+        path="src/documents/model.ts",
+        symbol="CommercialDocument",
+        kind="interface",
+    )
+    assessment = assess_evidence(
+        [model],
+        "Where is the document model and the database migration defined?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"].startswith("Low confidence —")
+    assert "migration" in assessment["evidence_note"]
+    assert _label(assessment) == "low"
+
+    complete = assess_evidence(
+        [
+            model,
+            _hit(
+                6.0,
+                ["keyword 'document'", "anchor: schema migration"],
+                path="migrations/0001_documents.sql",
+                symbol="documents",
+            ),
+        ],
+        "Where is the document model and the database migration defined?",
+    )
+    assert complete["insufficient_evidence"] is False
+    assert complete["evidence_note"] == ""
+    assert _label(complete) == "high"
+
+
+def test_database_schema_question_with_only_a_model_is_partial():
+    assessment = assess_evidence(
+        [
+            _hit(
+                6.2,
+                ["keyword 'document'", "symbol name 'document'"],
+                path="src/documents/model.ts",
+                symbol="CommercialDocument",
+                kind="interface",
+            )
+        ],
+        "Where is the documents database schema defined?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"].startswith("Low confidence —")
+    assert "migration" in assessment["evidence_note"]
+    assert _label(assessment) == "low"
 
 
 def test_low_trust_only_source():

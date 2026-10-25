@@ -135,13 +135,52 @@ def _expand_identifier_keywords(words: List[str]) -> List[str]:
     return expanded
 
 
+def _index_tokens(text: str) -> set:
+    """Identifier tokens plus camelCase and snake_case parts.
+
+    The whole identifier is kept so ``notifyKitchen`` still matches the
+    query token ``notifykitchen``. A shorter word such as ``point`` does
+    not match ``pointer``.
+    """
+    tokens = set()
+    for ident in re.findall(r"[A-Za-z0-9_]+", text or ""):
+        tokens.add(ident.lower())
+        separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", ident).replace("_", " ")
+        tokens.update(re.findall(r"[a-z0-9]+", separated.lower()))
+    return tokens
+
+
 def _matches_index_term(text: str, term: str) -> bool:
-    """Use token-aware matching for short terms such as KOT."""
-    if len(term) > 3:
-        return term.lower() in text.lower()
-    separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
-    tokens = re.findall(r"[A-Za-z0-9]+", separated.lower())
-    return term.lower() in tokens
+    """Match a query term to an identifier token, not a raw substring."""
+    if not term:
+        return False
+    return term.lower() in _index_tokens(text)
+
+
+def _metadata_without_path(search_text: str, path: str) -> str:
+    """Drop the leading path so a directory name is not a content match."""
+    leading = (path or "").replace("/", " ").replace("_", " ")
+    if leading and (search_text or "").startswith(leading):
+        return search_text[len(leading):].lstrip()
+    return search_text or ""
+
+
+def _keyword_variants(word: str) -> set:
+    """Singular and plural forms. ``point`` does not become ``pointer``."""
+    variants = {word}
+    if word.endswith("s") and len(word) > 3:
+        variants.add(word[:-1])
+    else:
+        variants.add(word + "s")
+    return variants
+
+
+def _path_term_match(path: str, term: str) -> bool:
+    from packages.retrieval.index_ranking import GENERIC_PATH_TOKENS
+
+    if len(term) < 3 or term.lower() in GENERIC_PATH_TOKENS:
+        return False
+    return _matches_index_term(path, term)
 
 
 def score_index_record(
@@ -153,48 +192,43 @@ def score_index_record(
     is_config: bool = False,
 ) -> Tuple[float, List[str]]:
     """Keyword score for one index record with intent-aware adjustments."""
-    from packages.retrieval.index_ranking import adjust_index_score, detect_query_intent
+    from packages.retrieval.index_ranking import (
+        adjust_index_score,
+        detect_query_intent,
+        semantic_anchor_adjustment,
+    )
 
     q_lower = query.strip().lower()
-    text_lower = search_text.lower()
+    content_text = _metadata_without_path(search_text, path)
     reasons: List[str] = []
     score = 0.0
     content_matched = False
     path_matched = False
 
-    if q_lower and q_lower in text_lower:
+    if q_lower and q_lower in (search_text or "").lower():
         score += 3.0
         reasons.append("exact phrase in index metadata")
         content_matched = True
 
     q_words = _expand_identifier_keywords(_keywords(query))
     if not q_words:
-        return 0.0, []
+        anchor, anchor_reasons = semantic_anchor_adjustment(query, path, symbol_name, 0.0)
+        if anchor <= 0:
+            return 0.0, []
+        return anchor, anchor_reasons
 
     matched = 0
     for qw in q_words:
-        variants = {qw}
-        if qw.endswith("s") and len(qw) > 3:
-            variants.add(qw[:-1])
-        else:
-            variants.add(qw + "s")
-        hit = False
-        for v in variants:
-            if _matches_index_term(search_text, v):
-                matched += 1
-                hit = True
-                content_matched = True
-                break
-            if (
-                len(v) >= 3
-                and v not in {"app", "lib", "src"}
-                and _matches_index_term(path, v)
-            ):
-                matched += 1.5
-                hit = True
-                path_matched = True
-                break
-        if hit:
+        variants = _keyword_variants(qw)
+        content_hit = any(_matches_index_term(content_text, variant) for variant in variants)
+        path_hit = any(_path_term_match(path, variant) for variant in variants)
+        if content_hit:
+            matched += 1
+            content_matched = True
+            reasons.append(f"keyword '{qw}'")
+        elif path_hit:
+            matched += 1.5
+            path_matched = True
             reasons.append(f"keyword '{qw}'")
 
     if symbol_name:
@@ -211,13 +245,16 @@ def score_index_record(
                 reasons.append(f"qualified symbol '{symbol_name}'")
 
     if matched == 0:
-        return 0.0, []
+        anchor, anchor_reasons = semantic_anchor_adjustment(query, path, symbol_name, 0.0)
+        if anchor <= 0:
+            return 0.0, []
+        return anchor, anchor_reasons
 
     score += matched * 1.5
     if any(
-        _matches_index_term(path, w)
-        for w in q_words
-        if len(w) >= 3 and w not in {"app", "lib", "src"}
+        _path_term_match(path, variant)
+        for word in q_words
+        for variant in _keyword_variants(word)
     ):
         score += 1.0
         path_matched = True
@@ -225,7 +262,7 @@ def score_index_record(
 
     path_only = path_matched and not content_matched
     intent = detect_query_intent(query)
-    return adjust_index_score(
+    adjusted, out = adjust_index_score(
         query,
         intent,
         path,
@@ -235,6 +272,11 @@ def score_index_record(
         path_only_match=path_only,
         is_config=is_config,
     )
+    anchor, anchor_reasons = semantic_anchor_adjustment(query, path, symbol_name, adjusted)
+    if anchor:
+        adjusted += anchor
+        out = out + anchor_reasons
+    return adjusted, out
 
 
 def search_index_keyword(
