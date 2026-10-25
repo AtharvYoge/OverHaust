@@ -248,6 +248,119 @@ class QueryIntent:
     domain_terms: List[str] = field(default_factory=list)
 
 
+# Directory names that describe layout, not the subject of a question.
+# A hit on only one of these must not outrank a real entry or overview file.
+GENERIC_PATH_TOKENS = frozenset({
+    "app",
+    "application",
+    "applications",
+    "lib",
+    "src",
+    "module",
+    "modules",
+    "component",
+    "components",
+    "common",
+    "shared",
+    "internal",
+    "core",
+})
+
+_ENTRY_BASENAMES = frozenset({
+    "main.rs",
+    "main.tsx",
+    "main.ts",
+    "main.jsx",
+    "main.js",
+    "main.py",
+})
+
+_OVERVIEW_SUBJECT = re.compile(r"\b(repository|repo|project|codebase)\b", re.I)
+_OVERVIEW_PURPOSE = re.compile(r"\b(do|does|about|purpose)\b", re.I)
+
+
+def is_entry_point_query(query: str) -> bool:
+    """True when the question asks where execution starts."""
+    q = (query or "").lower()
+    return "entry point" in q or "entrypoint" in q or "entry-point" in q
+
+
+def is_repository_overview_query(query: str) -> bool:
+    """True when the question asks what a repository is for, not for a Repository type."""
+    q = query or ""
+    return bool(_OVERVIEW_SUBJECT.search(q) and _OVERVIEW_PURPOSE.search(q))
+
+
+def is_schema_definition_query(query: str) -> bool:
+    """True when the question asks where an object schema is defined."""
+    q = (query or "").lower()
+    mentions_schema = "schema" in q or "migration" in q
+    asks_where_defined = "defin" in q or "where is" in q
+    return mentions_schema and asks_where_defined
+
+
+def _basename(path: str) -> str:
+    return (path or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+
+
+def _is_conventional_entry_path(path: str) -> bool:
+    """main.* plus the Rust crate entry lib.rs. Not every file named lib."""
+    norm = (path or "").replace("\\", "/").lower()
+    base = _basename(norm)
+    if base in _ENTRY_BASENAMES:
+        return True
+    if base != "lib.rs":
+        return False
+    return "/src-tauri/" in f"/{norm}" or norm.endswith("/src/lib.rs") or norm == "src/lib.rs"
+
+
+def semantic_anchor_adjustment(
+    query: str,
+    file_path: str,
+    symbol_name: Optional[str],
+    base_score: float,
+) -> Tuple[float, List[str]]:
+    """
+    Score structural roles that keyword overlap misses.
+
+    Entry files often contain none of the words "entry" or "point".
+    README bodies are not in the search text. A SQL migration that already
+    matched the object name is the schema for that object, so it should sit
+    with the type definition instead of behind every sibling symbol.
+    """
+    extra = 0.0
+    reasons: List[str] = []
+    path = file_path or ""
+    symbol = symbol_name or ""
+
+    if is_entry_point_query(query) and _is_conventional_entry_path(path):
+        lowered = symbol.lower()
+        if not symbol:
+            extra += 4.0
+            reasons.append("anchor: application entry file")
+        elif lowered == "main" or "main" in lowered or lowered in {"run", "startup"}:
+            extra += 5.0
+            reasons.append("anchor: entry symbol")
+        else:
+            extra += 1.0
+            reasons.append("anchor: symbol on entry file")
+
+    if is_repository_overview_query(query) and not symbol:
+        if _basename(path) in {"readme.md", "readme", "readme.markdown"}:
+            extra += 6.0
+            reasons.append("anchor: repository overview")
+
+    if (
+        base_score > 0
+        and is_schema_definition_query(query)
+        and path.lower().endswith(".sql")
+    ):
+        extra += 2.0
+        reasons.append("anchor: schema migration")
+
+    return extra, reasons
+
+
 def detect_query_intent(query: str) -> QueryIntent:
     """Detect flow/architecture intent and extract domain terms from query."""
     q_lower = (query or "").strip().lower()

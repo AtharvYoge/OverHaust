@@ -427,6 +427,9 @@ def _build_context_text(
         lines.append(f"\n## Evidence\n{evidence_note or 'Insufficient project evidence.'}")
         return "\n".join(lines)
 
+    if evidence_note and evidence_note not in lines[0]:
+        lines.append(f"\n## Evidence\n{evidence_note}")
+
     if relevant_symbols:
         lines.append("\n## Relevant symbols")
         for sym in relevant_symbols:
