@@ -128,6 +128,39 @@ def compute_trust(
     )
 
 
+_INDEX_RECORD_TYPES = frozenset({
+    "indexed_file",
+    "indexed_symbol",
+    "indexed_config",
+})
+
+
+def _scale_index_trust(sm: Any, query: str) -> None:
+    """Vary index-hit trust with evidence quality.
+
+    Fresh index hits otherwise share one provenance formula (0.825). The
+    relevance score is left unchanged. Quality uses supporting reasons,
+    whether the path matches the question, and whether the path is non-core.
+    """
+    memory = getattr(sm, "memory", None) or {}
+    meta = memory.get("metadata") or {}
+    record_type = meta.get("record_type")
+    if record_type not in _INDEX_RECORD_TYPES and meta.get("authority") != "indexer":
+        return
+    from packages.retrieval.index_ranking import evidence_quality
+
+    quality = evidence_quality(
+        query,
+        path=meta.get("file_path") or meta.get("source_ref") or "",
+        symbol=meta.get("symbol_name") or "",
+        reasons=list(getattr(sm, "reasons", None) or []),
+        score=float(getattr(sm, "score", 0) or 0),
+    )
+    base = float(sm.trust_score or 0.0)
+    sm.trust_score = round(min(1.0, base * (0.2 + 0.8 * quality)), 4)
+    sm.trust_reasons.append(f"evidence quality {quality:.2f}")
+
+
 def apply_trust_to_scored(
     scored: List[Any],
     query: str,
@@ -149,6 +182,7 @@ def apply_trust_to_scored(
         sm.trust_status = tr.status
         sm.provenance_display = tr.provenance_display
         sm.trust_include = tr.include_in_context
+        _scale_index_trust(sm, query)
         enriched.append(sm)
 
     included = [sm for sm in enriched if sm.trust_include]

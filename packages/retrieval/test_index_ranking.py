@@ -11,8 +11,11 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 from packages.memory.memory_store import MemoryStore
 from services.ingestion.index_store import ProjectIndexStore
 from packages.retrieval.index_retrieval import search_index_keyword, search_index_records
+from packages.context.relevance import ScoredMemory
 from packages.retrieval.index_ranking import (
+    adjust_index_score,
     detect_query_intent,
+    flow_seed_score,
     is_generic_symbol,
     hybrid_weights_for_query,
 )
@@ -193,3 +196,57 @@ def test_weak_keyword_semantic_boost():
         if tmp:
             import shutil
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_entry_query_ranks_core_file_above_test_file():
+    query = "where does the application start"
+    intent = detect_query_intent(query)
+    core, _core_reasons = adjust_index_score(
+        query,
+        intent,
+        "src/main.ts",
+        "main",
+        5.0,
+        ["keyword 'start'"],
+        path_only_match=False,
+    )
+    test_score, test_reasons = adjust_index_score(
+        query,
+        intent,
+        "src/test/main_test.ts",
+        "main",
+        5.0,
+        ["keyword 'start'"],
+        path_only_match=False,
+    )
+    assert core > test_score
+    assert any("non-core" in reason for reason in test_reasons)
+
+
+def test_flow_seed_prefers_service_over_test():
+    query = "what is the execution flow after startup"
+    core = ScoredMemory(
+        memory={
+            "metadata": {
+                "file_path": "src/services/app.ts",
+                "symbol_name": "start",
+                "symbol_kind": "function",
+                "record_type": "indexed_symbol",
+            }
+        },
+        score=5.0,
+        reasons=[],
+    )
+    test_hit = ScoredMemory(
+        memory={
+            "metadata": {
+                "file_path": "src/test/app_test.ts",
+                "symbol_name": "start",
+                "symbol_kind": "function",
+                "record_type": "indexed_symbol",
+            }
+        },
+        score=5.0,
+        reasons=[],
+    )
+    assert flow_seed_score(query, core) > flow_seed_score(query, test_hit)

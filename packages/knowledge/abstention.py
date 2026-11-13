@@ -376,6 +376,23 @@ def _coverage_note(query: str, scored: List[Any]) -> str:
     return ""
 
 
+def _hit_evidence_quality(hit: Any, query: str, evidence_quality) -> float:
+    """Quality of the top hit, including hits that are not index records."""
+    meta: Dict[str, Any] = {}
+    memory = getattr(hit, "memory", None)
+    if isinstance(memory, dict):
+        meta = memory.get("metadata") or {}
+    path = meta.get("file_path") or meta.get("source_ref") or getattr(hit, "path", "") or ""
+    symbol = meta.get("symbol_name") or getattr(hit, "symbol", "") or ""
+    return evidence_quality(
+        query,
+        path=path,
+        symbol=symbol,
+        reasons=_reasons(hit),
+        score=float(getattr(hit, "score", 0) or 0),
+    )
+
+
 def _partial(note: str) -> Dict[str, Any]:
     return {
         "insufficient_evidence": False,
@@ -413,6 +430,28 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
         return {
             "insufficient_evidence": True,
             "evidence_note": "Needs more information — nothing relevant was found in project memory.",
+        }
+
+    from packages.retrieval.index_ranking import classify_structural_intent, evidence_quality
+    from packages.shared.config import get_abstention_strong_quality, get_abstention_threshold
+
+    threshold = get_abstention_threshold()
+    quality = _hit_evidence_quality(top, query, evidence_quality)
+    structural = classify_structural_intent(query)
+    if structural == "negative_or_unrecognized" and quality < get_abstention_strong_quality():
+        return {
+            "insufficient_evidence": True,
+            "evidence_note": (
+                "Needs more information — the question does not match a structure "
+                "in this repository."
+            ),
+        }
+    if trust < threshold:
+        return {
+            "insufficient_evidence": True,
+            "evidence_note": (
+                "Needs more information — the best match is below the evidence threshold."
+            ),
         }
 
     note = _coverage_note(query, scored_trusted)

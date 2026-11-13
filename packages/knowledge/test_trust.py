@@ -56,6 +56,47 @@ def test_confidence_not_fabricated():
     assert any("not recorded" in r for r in tr.reasons)
 
 
+def test_index_trust_varies_with_evidence_quality():
+    from packages.context.relevance import ScoredMemory
+    from packages.knowledge.trust import apply_trust_to_scored
+
+    now = datetime.now(timezone.utc).isoformat()
+
+    def mem(path, symbol):
+        return {
+            "id": path,
+            "content": symbol,
+            "updated_at": now,
+            "metadata": {
+                "source_ref": path,
+                "file_path": path,
+                "provenance": path,
+                "status": "active",
+                "record_type": "indexed_symbol",
+                "authority": "indexer",
+                "symbol_name": symbol,
+            },
+        }
+
+    query = "where does the application start"
+    strong = ScoredMemory(
+        memory=mem("src/main.ts", "startServer"),
+        score=6.0,
+        reasons=["keyword 'start'", "symbol name 'startServer'", "path match"],
+    )
+    weak = ScoredMemory(
+        memory=mem("src/test/main_test.ts", "helper"),
+        score=1.2,
+        reasons=["keyword 'start'"],
+    )
+    strong_score = apply_trust_to_scored([strong], query)[0].trust_score
+    weak_score = apply_trust_to_scored([weak], query)[0].trust_score
+    assert strong_score != weak_score
+    assert strong_score > weak_score
+    assert strong_score != 0.825
+    assert weak_score != 0.825
+
+
 def test_stale_lower_trust():
     old = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
     tr = compute_trust(_mem("x", {"status": "stale", "confidence": 0.5}, updated_at=old))

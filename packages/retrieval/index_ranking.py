@@ -4,6 +4,14 @@ Intent-aware ranking adjustments for project index retrieval.
 Penalizes generic boilerplate symbols/paths and boosts domain-specific hits
 for architecture and code-flow queries. Applied as a relevance post-processor
 before trust — never invents evidence.
+
+Structural questions (application entry, entry effect, execution flow, and
+architecture overview) also multiply non-core paths by
+``OVERHAUST_NON_CORE_PENALTY`` (default 0.35). Non-core paths are tests,
+docs, benchmarks, fixtures, generated code, and stylesheets. Docs stay
+unpenalized on overview questions and when the question asks about
+documentation. Stylesheets stay unpenalized when the question asks about
+styling. A file the question names is not penalized.
 """
 
 from __future__ import annotations
@@ -13,7 +21,11 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 from packages.context.relevance import ScoredMemory, _keywords
-from packages.shared.config import get_index_generic_penalty, get_index_weak_kw_threshold
+from packages.shared.config import (
+    get_index_generic_penalty,
+    get_index_weak_kw_threshold,
+    get_non_core_penalty,
+)
 
 _FLOW_PHRASES = (
     "how does",
@@ -522,6 +534,98 @@ def is_test_reference_path(path: str) -> bool:
     return any(part in {"test", "tests", "__tests__", "testing"} for part in norm.split("/")[:-1])
 
 
+_NON_CORE_INTENTS = frozenset({
+    "application_entry",
+    "entry_effect",
+    "execution_flow",
+    "overview",
+})
+_NON_CORE_DIRS = frozenset({
+    "bench", "benches", "benchmark", "benchmarks",
+    "fixtures", "__fixtures__", "fixture",
+    "generated",
+})
+_DOC_DIRS = frozenset({"docs", "doc", "documentation"})
+
+
+def _query_targets_docs(query: str, structural: str = "") -> bool:
+    """Overview questions, and questions about docs, target markdown."""
+    if structural == "overview":
+        return True
+    return bool(re.search(r"\b(readme|docs?|documentation|markdown)\b", query or "", re.I))
+
+
+def _query_targets_style(query: str) -> bool:
+    return bool(re.search(r"\b(css|scss|stylesheets?|styling)\b", query or "", re.I))
+
+
+def is_non_core_path(path: str, query: str = "", structural: str = "") -> bool:
+    """True when a structural query should down-rank this path.
+
+    See the module docstring for the path patterns and the exceptions.
+    """
+    norm = (path or "").replace("\\", "/").lower()
+    if not norm:
+        return False
+    name = norm.rsplit("/", 1)[-1]
+    dirs = norm.split("/")[:-1]
+    stem = name.rsplit(".", 1)[0]
+    if stem and _query_names(query, stem):
+        return False
+    if is_test_reference_path(path) or "_test." in name or name.endswith("_test"):
+        return True
+    if any(part in _DOC_DIRS for part in dirs) or name.endswith(".md"):
+        return not _query_targets_docs(query, structural)
+    if any(part in _NON_CORE_DIRS for part in dirs):
+        return True
+    if name.endswith(".g.dart") or name.endswith(".pb.go"):
+        return True
+    if name.endswith(".css") or name.endswith(".scss"):
+        return not _query_targets_style(query)
+    return False
+
+
+def evidence_quality(
+    query: str,
+    *,
+    path: str = "",
+    symbol: str = "",
+    reasons: Optional[List[str]] = None,
+    score: float = 0.0,
+) -> float:
+    """0–1 quality of one hit: supporting signals, subject agreement, score, path.
+
+    Negative or unrecognized questions are not multiplied down here. The
+    abstention check treats them as insufficient unless this value is high.
+    """
+    supporting = 0
+    for reason in reasons or []:
+        low = reason.lower()
+        if low.startswith(("keyword", "symbol", "path", "anchor", "exact", "config")):
+            supporting += 1
+    signal = min(1.0, 0.2 + 0.2 * supporting)
+    subjects = [word.lower() for word in subject_identifiers(query) if len(word) >= 3]
+    symbol_low = (symbol or "").lower()
+    path_low = (path or "").lower()
+    if subjects:
+        if any(subject in symbol_low for subject in subjects):
+            agreement = 1.0
+        elif any(subject in path_low for subject in subjects):
+            agreement = 0.55
+        else:
+            agreement = 0.1
+    else:
+        agreement = 0.6
+    raw = float(score or 0.0)
+    relevance = raw if raw <= 1.0 else min(1.0, raw / 8.0)
+    structural = classify_structural_intent(query)
+    non_core = 0.55 if (
+        structural in _NON_CORE_INTENTS and is_non_core_path(path, query, structural)
+    ) else 1.0
+    quality = (0.34 * signal + 0.42 * agreement + 0.24 * relevance) * non_core
+    return round(min(1.0, max(0.0, quality)), 4)
+
+
 def _query_names(query: str, name: str) -> bool:
     if not name:
         return False
@@ -748,6 +852,16 @@ def detect_query_intent(query: str) -> QueryIntent:
         architecture=architecture,
         domain_terms=domain_terms,
     )
+
+
+def structural_query_penalizes_non_core(query: str, intent: Optional[QueryIntent] = None) -> bool:
+    """Entry, effect, flow, and architecture-overview questions down-rank non-core files."""
+    structural = classify_structural_intent(query)
+    if structural in _NON_CORE_INTENTS:
+        return True
+    if intent is None:
+        intent = detect_query_intent(query)
+    return bool(intent.architecture)
 
 
 def is_generic_symbol(name: str, file_path: str) -> bool:
@@ -1223,7 +1337,13 @@ def flow_seed_score(query: str, sm: ScoredMemory) -> float:
                 _STATE_CHANGE_SEGMENTS
             ):
                 extra -= 0.05
-    return relevance + structural + extra
+    total = relevance + structural + extra
+    path = meta.get("file_path") or meta.get("source_ref") or ""
+    if structural_query_penalizes_non_core(query, intent) and is_non_core_path(
+        path, query, classify_structural_intent(query)
+    ):
+        total *= get_non_core_penalty()
+    return total
 
 
 def rank_flow_seed_candidates(
@@ -1365,6 +1485,16 @@ def adjust_index_score(
     if path_boost > 0:
         score += path_boost
         out.append(f"path domain boost +{path_boost:.1f}")
+
+    structural = classify_structural_intent(query)
+    if (
+        score > 0
+        and structural_query_penalizes_non_core(query, intent)
+        and is_non_core_path(file_path, query, structural)
+    ):
+        penalty = get_non_core_penalty()
+        score *= penalty
+        out.append(f"penalized: non-core path x{penalty:.2f}")
 
     return max(score, 0.0), out
 

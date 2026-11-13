@@ -160,6 +160,97 @@ def get_index_generic_penalty() -> float:
     return _float_env("OVERHAUST_INDEX_GENERIC_PENALTY", 0.15)
 
 
+def get_max_index_files() -> int:
+    """Maximum files one index walk will read.
+
+    ``OVERHAUST_MAX_INDEX_FILES`` defaults to 5000. Eligible files past the
+    limit are not indexed. Non-positive values fall back to 5000.
+    """
+    value = _int_env("OVERHAUST_MAX_INDEX_FILES", 5000)
+    return value if value > 0 else 5000
+
+
+def get_index_file_limit_mode() -> str:
+    """What happens when an index walk passes ``OVERHAUST_MAX_INDEX_FILES``.
+
+    ``OVERHAUST_INDEX_FILE_LIMIT=warn`` (default) logs a warning and records
+    how many eligible files were dropped. ``error`` raises
+    ``IndexFileLimitError`` with the same count.
+    """
+    mode = os.getenv("OVERHAUST_INDEX_FILE_LIMIT", "warn").strip().lower()
+    if mode in {"warn", "error"}:
+        return mode
+    return "warn"
+
+
+def get_flow_max_seconds() -> float:
+    """Wall-clock budget for one ``/trace-code-flow`` call.
+
+    ``OVERHAUST_FLOW_MAX_SECONDS`` defaults to 60. The trace returns the
+    best partial path with ``truncated`` set when this elapses. The client
+    timeout is not the only stop.
+    """
+    value = _float_env("OVERHAUST_FLOW_MAX_SECONDS", 60.0)
+    return value if value >= 0 else 60.0
+
+
+def get_flow_max_expansions() -> int:
+    """Maximum nodes expanded by one code-flow trace.
+
+    ``OVERHAUST_FLOW_MAX_EXPANSIONS`` defaults to 10000. Each caller-index
+    symbol scan and each beam neighbor counts as one node. A breach returns
+    a partial path with ``truncated`` set. Negative values fall back to 10000.
+    Zero means no graph expansion.
+    """
+    value = _int_env("OVERHAUST_FLOW_MAX_EXPANSIONS", 10000)
+    return value if value >= 0 else 10000
+
+
+def get_non_core_penalty() -> float:
+    """Score multiplier for non-core paths on structural queries.
+
+    ``OVERHAUST_NON_CORE_PENALTY`` defaults to 0.35 (the hit keeps 35% of
+    its score). Valid range is 0 to 1; lower values down-rank more strongly.
+
+    Applied when the question is an application entry, an entry effect, an
+    execution flow, or an architecture overview (classifier label
+    ``overview``). Paths that match tests, docs, benchmarks, fixtures,
+    generated code, or stylesheets are penalized. Docs and markdown stay
+    unpenalized when they are the primary target (overview questions, or a
+    question that asks about docs). Stylesheets stay unpenalized when the
+    question is about styling. A file the question names is not penalized.
+    """
+    value = _float_env("OVERHAUST_NON_CORE_PENALTY", 0.35)
+    return min(1.0, max(0.0, value))
+
+
+def get_abstention_threshold() -> float:
+    """Evidence quality below which retrieval abstains.
+
+    ``OVERHAUST_ABSTENTION_THRESHOLD`` defaults to 0.40. A top result under
+    this trust score returns ``insufficient_evidence`` instead of a ranked
+    answer. Queries classified ``negative_or_unrecognized`` also abstain
+    unless evidence quality reaches ``OVERHAUST_ABSTENTION_STRONG_QUALITY``
+    (default 0.70). Scores between the abstention threshold and 0.55 stay
+    in context with a low-confidence note.
+    """
+    value = _float_env("OVERHAUST_ABSTENTION_THRESHOLD", 0.40)
+    if value < 0 or value > 1:
+        return 0.40
+    return value
+
+
+def get_abstention_strong_quality() -> float:
+    """Evidence quality that lets a negative query stay answered.
+
+    ``OVERHAUST_ABSTENTION_STRONG_QUALITY`` defaults to 0.70.
+    """
+    value = _float_env("OVERHAUST_ABSTENTION_STRONG_QUALITY", 0.70)
+    if value < 0 or value > 1:
+        return 0.70
+    return value
+
+
 def get_context_max_files() -> int:
     """Max files packaged into compact agent context."""
     return _int_env("OVERHAUST_CONTEXT_MAX_FILES", 5)

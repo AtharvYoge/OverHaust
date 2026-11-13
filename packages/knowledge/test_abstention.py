@@ -303,8 +303,43 @@ def test_database_schema_question_with_only_a_model_is_partial():
 
 def test_low_trust_only_source():
     r = assess_evidence(
-        [FakeScored(score=0.5, trust_score=0.3, trust_reasons=["Low confidence — only available source"])],
+        [FakeScored(score=0.5, trust_score=0.48, trust_reasons=["Low confidence — only available source"])],
         "auth",
     )
     assert r["insufficient_evidence"] is False
     assert "Low confidence" in r["evidence_note"]
+
+
+def test_trust_below_abstention_threshold_abstains():
+    r = assess_evidence(
+        [FakeScored(score=0.5, trust_score=0.2, reasons=["keyword 'auth'"])],
+        "auth",
+    )
+    assert r["insufficient_evidence"] is True
+    assert "evidence threshold" in r["evidence_note"]
+
+
+def test_negative_query_abstains_without_strong_evidence():
+    r = assess_evidence(
+        [FakeScored(score=2.0, trust_score=0.825, reasons=["keyword 'key'"])],
+        "Where is the API key stored?",
+    )
+    assert r["insufficient_evidence"] is True
+    assert "does not match" in r["evidence_note"]
+
+
+def test_strong_positive_does_not_abstain():
+    r = assess_evidence(
+        [
+            _hit(
+                6.0,
+                ["keyword 'websocket'", "symbol name 'websocket'"],
+                path="src/net/websocket.ts",
+                symbol="websocket",
+                trust=0.7,
+            )
+        ],
+        "websocket",
+    )
+    assert r["insufficient_evidence"] is False
+    assert r["evidence_note"] == ""

@@ -12,6 +12,7 @@ from packages.memory.memory_store import MemoryStore
 from services.ingestion.index_store import ProjectIndexStore
 from packages.retrieval.code_flow import (
     build_index_lookups,
+    code_flow_result_to_dict,
     is_allowed_reason,
     resolve_import,
     scored_hit_to_flow_step,
@@ -501,6 +502,60 @@ def test_dart_flow_typed_evidence_fields():
         for step in result.steps:
             assert step.edge_type
             assert step.evidence or step.edge_type == "query_match"
+    finally:
+        os.unlink(db)
+        if tmp:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_trace_expansion_budget_returns_partial_path():
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as t:
+        db = t.name
+    tmp = None
+    try:
+        store, index, root, pid, tmp = _setup_flow_index(db, full=True)
+        result = trace_code_flow(
+            pid,
+            "Where is the KOT generated?",
+            index,
+            memory_store=store,
+            root_path=root,
+            max_steps=6,
+            max_expansions=0,
+            max_seconds=60,
+        )
+        assert result.truncated is True
+        assert result.truncation_reason == "max_expansions"
+        assert result.steps
+        payload = code_flow_result_to_dict(result)
+        assert payload["truncated"] is True
+        assert payload["truncation_reason"] == "max_expansions"
+    finally:
+        os.unlink(db)
+        if tmp:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_trace_wall_clock_budget_stops_before_search():
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as t:
+        db = t.name
+    tmp = None
+    try:
+        store, index, root, pid, tmp = _setup_flow_index(db, full=True)
+        result = trace_code_flow(
+            pid,
+            "Where is the KOT generated?",
+            index,
+            memory_store=store,
+            root_path=root,
+            max_steps=6,
+            max_seconds=0,
+        )
+        assert result.truncated is True
+        assert result.truncation_reason == "max_wall_time"
+        assert "truncated" in result.evidence_note
     finally:
         os.unlink(db)
         if tmp:

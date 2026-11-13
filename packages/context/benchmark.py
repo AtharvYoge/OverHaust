@@ -241,12 +241,52 @@ def measure_hook_interception(
     }
 
 
+def _norm_repo_path(path: str) -> str:
+    return (path or "").replace("\\", "/").lstrip("./")
+
+
+def _path_covered(gold: str, selected: str) -> bool:
+    g = _norm_repo_path(gold)
+    s = _norm_repo_path(selected)
+    if not g or not s:
+        return False
+    return s == g or s.endswith("/" + g) or g.endswith("/" + s)
+
+
+def gold_file_coverage(
+    gold_files: Optional[List[str]],
+    selected_paths: Optional[List[str]],
+) -> Optional[Dict[str, Any]]:
+    """Report whether expected files appear in a selected context.
+
+    The first gold path is the primary file. This is an evaluation report
+    only; callers that omit gold files leave runtime context unchanged.
+    """
+    if not gold_files:
+        return None
+    selected = list(selected_paths or [])
+    expected = [_norm_repo_path(path) for path in gold_files]
+    covered = [
+        gold for gold in expected
+        if any(_path_covered(gold, path) for path in selected)
+    ]
+    primary = expected[0]
+    return {
+        "expected_files": expected,
+        "primary_file": primary,
+        "primary_in_selected_context": any(_path_covered(primary, path) for path in selected),
+        "covered_files": covered,
+        "missing_files": [gold for gold in expected if gold not in covered],
+    }
+
+
 def run_agent_benchmark(
     project_id: str,
     prompt: str,
     *,
     memory_store=None,
     search_limit: int = 10,
+    gold_files: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Run all benchmark conditions and compute fair reductions."""
     naive = simulate_naive_agent_exploration(
@@ -313,6 +353,10 @@ def run_agent_benchmark(
             "Context quality and size are measured; human/agent completion requires "
             "a live MCP-connected coding agent session."
         ),
+        "gold_coverage": {
+            "overhaust": gold_file_coverage(gold_files, overhaust.get("paths") or []),
+            "naive": gold_file_coverage(gold_files, naive.get("paths") or []),
+        } if gold_files else None,
         "cursor_observability": {
             "overhaust_context_size": "measurable (bytes, files, symbols, lines, flow steps, MCP latency)",
             "repository_exploration_tool_activity": (

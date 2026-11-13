@@ -1,9 +1,16 @@
 """Tests for project/file ingestion and incremental indexing."""
+import logging
 import sys, os, tempfile, shutil, time
 from pathlib import Path
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 
-from services.ingestion.project_indexer import ProjectIndexer, PathSecurityError
+import pytest
+
+from services.ingestion.project_indexer import (
+    IndexFileLimitError,
+    ProjectIndexer,
+    PathSecurityError,
+)
 
 
 def make_tree(root: Path):
@@ -194,6 +201,39 @@ def test_dart_private_helper_extraction():
         f = next(x for x in idx.files if x.path.endswith("ticket_service.dart"))
         names = {s.name: s.kind for s in f.symbols}
         assert names.get("_enqueuePrintForLatest") == "function"
+
+
+def _write_numbered_modules(root: Path, count: int) -> None:
+    for i in range(count):
+        (root / f"mod{i}.py").write_text(f"def f{i}():\n    return {i}\n")
+
+
+def test_file_limit_warns_and_records_dropped(monkeypatch, caplog):
+    monkeypatch.setenv("OVERHAUST_MAX_INDEX_FILES", "2")
+    monkeypatch.setenv("OVERHAUST_INDEX_FILE_LIMIT", "warn")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write_numbered_modules(root, 5)
+        with caplog.at_level(logging.WARNING):
+            idx = ProjectIndexer().index_project(str(root), "limit-warn")
+        assert len(idx.files) == 2
+        assert idx.stats["files_dropped"] == 3
+        assert idx.stats["file_limit"] == 2
+        assert "dropped 3" in caplog.text
+
+
+def test_file_limit_error_reports_dropped_count(monkeypatch):
+    monkeypatch.setenv("OVERHAUST_MAX_INDEX_FILES", "2")
+    monkeypatch.setenv("OVERHAUST_INDEX_FILE_LIMIT", "error")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _write_numbered_modules(root, 4)
+        with pytest.raises(IndexFileLimitError) as exc:
+            ProjectIndexer().index_project(str(root), "limit-error")
+        assert exc.value.limit == 2
+        assert exc.value.indexed == 2
+        assert exc.value.dropped == 2
+        assert "dropped 2" in str(exc.value)
 
 
 if __name__ == "__main__":

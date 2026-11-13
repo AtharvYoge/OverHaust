@@ -12,7 +12,7 @@ from packages.context.agent_context import (
     invoke_context_request,
     resolve_project_id,
 )
-from packages.context.benchmark import run_agent_benchmark
+from packages.context.benchmark import gold_file_coverage, run_agent_benchmark
 from packages.memory.memory_store import MemoryStore
 from packages.retrieval.test_index_retrieval import make_kot_tree
 from packages.shared.config import (
@@ -149,5 +149,17 @@ def test_fair_benchmark_reports_reduction(temp_store):
         assert report["fair_reduction"]["tokens_vs_naive_full_files_pct"] is not None
         assert report["baseline_fair"]["files_read"] >= 1
         assert report["overhaust"]["files_read"] >= 1
+        assert report["gold_coverage"] is None
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def test_gold_file_coverage_reports_primary_file():
+    report = gold_file_coverage(
+        ["src/main.ts", "src/other.ts"],
+        ["lib/src/main.ts"],
+    )
+    assert report["primary_file"] == "src/main.ts"
+    assert report["primary_in_selected_context"] is True
+    assert report["missing_files"] == ["src/other.ts"]
+    assert gold_file_coverage(None, ["src/main.ts"]) is None

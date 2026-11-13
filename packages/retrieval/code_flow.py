@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
@@ -59,6 +60,8 @@ from packages.retrieval.index_retrieval import (
 from packages.shared.config import (
     flow_read_calls_enabled,
     get_flow_beam_width,
+    get_flow_max_expansions,
+    get_flow_max_seconds,
     get_flow_max_steps,
     get_flow_min_relevance,
     get_flow_seed_search_limit,
@@ -112,6 +115,50 @@ class CodeFlowResult:
     path_score: float = 0.0
     process_steps: List[FlowStep] = field(default_factory=list)
     supporting_steps: List[FlowStep] = field(default_factory=list)
+    truncated: bool = False
+    truncation_reason: str = ""
+
+
+class FlowBudget:
+    """Wall-clock and expansion limits for one trace-code-flow call.
+
+    ``truncated`` becomes true at the first breach. ``reason`` is
+    ``max_wall_time`` or ``max_expansions`` and is not overwritten by a
+    later breach.
+    """
+
+    def __init__(self, *, max_seconds: float, max_expansions: int):
+        self.max_expansions = max_expansions
+        self.deadline = 0.0 if max_seconds <= 0 else time.monotonic() + max_seconds
+        self.expansions = 0
+        self.truncated = False
+        self.reason = ""
+
+    def over_time(self) -> bool:
+        if time.monotonic() >= self.deadline:
+            self.truncated = True
+            if not self.reason:
+                self.reason = "max_wall_time"
+            return True
+        return False
+
+    def over_expansions(self) -> bool:
+        if self.expansions >= self.max_expansions:
+            self.truncated = True
+            if not self.reason:
+                self.reason = "max_expansions"
+            return True
+        return False
+
+    def charge(self) -> bool:
+        """Count one expanded node. True when the trace must stop."""
+        if self.over_time() or self.over_expansions():
+            return True
+        self.expansions += 1
+        return self.over_expansions()
+
+    def exhausted(self) -> bool:
+        return self.over_time() or self.over_expansions()
 
 
 def normalize_relevance(raw_score: float) -> float:
@@ -159,6 +206,7 @@ def build_index_lookups(index) -> Dict[str, Any]:
 def build_caller_index(
     root_path: str,
     lookups: Dict[str, Any],
+    budget: Optional[FlowBudget] = None,
 ) -> Dict[Tuple[str, str], List[EdgeEvidence]]:
     """Reverse caller map: (callee_file, callee_symbol) -> static caller edges."""
     callers: Dict[Tuple[str, str], List[EdgeEvidence]] = {}
@@ -167,7 +215,10 @@ def build_caller_index(
 
     from packages.retrieval.dart_evidence import EDGE_CONSTRUCTOR, EDGE_DIRECT_CALL
 
+    stopped = False
     for file_path in lookups["files_by_path"]:
+        if budget is not None and budget.exhausted():
+            break
         source = _read_source(root_path, file_path)
         if not source:
             continue
@@ -178,6 +229,9 @@ def build_caller_index(
             if getattr(s, "kind", "") in ("function", "platform_channel")
         ]
         for sym in symbols:
+            if budget is not None and budget.charge():
+                stopped = True
+                break
             caller_name = getattr(sym, "name", "")
             if not caller_name:
                 continue
@@ -206,8 +260,15 @@ def build_caller_index(
                     source_file=file_path,
                 )
                 callers.setdefault(callee_key, []).append(rev)
+            if stopped:
+                break
 
+        if stopped:
+            break
         for sym in symbols:
+            if budget is not None and budget.exhausted():
+                stopped = True
+                break
             callee_name = getattr(sym, "name", "")
             if not callee_name:
                 continue
@@ -216,14 +277,20 @@ def build_caller_index(
             ):
                 callee_key = (file_path, callee_name)
                 callers.setdefault(callee_key, []).append(edge)
+        if stopped:
+            break
 
     return callers
 
 
-def enrich_lookups(root_path: str, lookups: Dict[str, Any]) -> Dict[str, Any]:
+def enrich_lookups(
+    root_path: str,
+    lookups: Dict[str, Any],
+    budget: Optional[FlowBudget] = None,
+) -> Dict[str, Any]:
     """Attach derived traversal indexes (callers) to lookup tables."""
     if not lookups.get("callers_by_target") and root_path:
-        lookups["callers_by_target"] = build_caller_index(root_path, lookups)
+        lookups["callers_by_target"] = build_caller_index(root_path, lookups, budget)
     return lookups
 
 
@@ -528,6 +595,7 @@ def _select_implementable_seed(
     lookups: Dict[str, Any],
     root_path: str,
     traversal_intent,
+    budget: Optional[FlowBudget] = None,
 ) -> Optional[FlowStep]:
     """
     Prefer a seed symbol with forward direct-call egress over declaration-only hits.
@@ -555,6 +623,7 @@ def _select_implementable_seed(
                 root_path,
                 traversal_intent,
                 partial,
+                budget,
             )
             if n.edge_type == EDGE_DIRECT_CALL and n.direction == "forward"
         )
@@ -592,12 +661,15 @@ def discover_neighbors(
     root_path: str,
     traversal_intent=None,
     partial: Optional[PartialFlowPath] = None,
+    budget: Optional[FlowBudget] = None,
 ) -> Iterator[FlowStep]:
     """Yield candidate next steps with typed evidence-backed edges."""
     from packages.retrieval.flow_graph import FlowTraversalIntent
 
     if traversal_intent is None:
         traversal_intent = classify_flow_traversal_intent(query)
+    if budget is not None and budget.exhausted():
+        return
 
     file_path = current.file
     file_record = lookups["files_by_path"].get(file_path)
@@ -651,6 +723,8 @@ def discover_neighbors(
                 symbols_to_scan = [current.symbol]
 
             for scan_sym in symbols_to_scan:
+                if budget is not None and budget.charge():
+                    break
                 for edge in find_source_edges(
                     source,
                     file_path,
@@ -778,6 +852,7 @@ def _beam_search_trace(
     max_steps: int,
     min_relevance: float,
     traversal_intent,
+    budget: Optional[FlowBudget] = None,
 ) -> Tuple[List[FlowStep], float]:
     """Expand multiple candidate paths and return the highest-scoring path."""
     beam_width = get_flow_beam_width()
@@ -790,7 +865,10 @@ def _beam_search_trace(
     beam = [initial]
 
     for _ in range(max(0, max_steps - 1)):
+        if budget is not None and budget.exhausted():
+            break
         expansions: List[PartialFlowPath] = []
+        stop = False
         for partial in beam:
             visited = partial.visited_keys()
             for neighbor in discover_neighbors(
@@ -802,7 +880,11 @@ def _beam_search_trace(
                 root_path,
                 traversal_intent,
                 partial,
+                budget,
             ):
+                if budget is not None and budget.charge():
+                    stop = True
+                    break
                 nkey = _step_key(neighbor.file, neighbor.symbol)
                 if nkey in visited:
                     continue
@@ -830,10 +912,13 @@ def _beam_search_trace(
                         + (1 if neighbor.edge_type == EDGE_IMPORT else 0),
                     )
                 )
-        if not expansions:
+            if stop:
+                break
+        if expansions:
+            expansions.sort(key=lambda p: p.score, reverse=True)
+            beam = expansions[:beam_width]
+        if stop or not expansions:
             break
-        expansions.sort(key=lambda p: p.score, reverse=True)
-        beam = expansions[:beam_width]
 
     best = max(beam, key=lambda p: p.score)
     return best.steps, best.score
@@ -848,11 +933,16 @@ def trace_code_flow(
     max_steps: Optional[int] = None,
     min_relevance: Optional[float] = None,
     root_path: Optional[str] = None,
+    max_seconds: Optional[float] = None,
+    max_expansions: Optional[int] = None,
 ) -> CodeFlowResult:
     """
     Trace a short code-flow evidence path for a project question.
 
     Uses existing index search for seeds and walks typed import/call edges only.
+    Stops at the wall-clock and expansion budgets and returns the partial
+    path with ``truncated`` set. Those budgets are independent of any
+    client timeout.
     """
     if index is None or not getattr(index, "files", None):
         return CodeFlowResult(
@@ -864,6 +954,11 @@ def trace_code_flow(
 
     max_steps = max_steps if max_steps is not None else get_flow_max_steps()
     min_relevance = min_relevance if min_relevance is not None else get_flow_min_relevance()
+    if max_seconds is None:
+        max_seconds = get_flow_max_seconds()
+    if max_expansions is None:
+        max_expansions = get_flow_max_expansions()
+    budget = FlowBudget(max_seconds=max_seconds, max_expansions=max_expansions)
 
     from packages.retrieval.index_retrieval import search_index_records
     from packages.context.retrieval import apply_trust
@@ -874,36 +969,45 @@ def trace_code_flow(
         index,
         limit=get_flow_seed_search_limit(),
         memory_store=memory_store,
+        budget=budget,
     )
     trusted = apply_trust(raw_hits, query)
     seed_hits = collect_seed_hits(trusted, query)
 
     if not seed_hits:
-        return CodeFlowResult(
-            project_id=project_id,
-            query=query,
-            insufficient_evidence=True,
+        return _flow_result(
+            project_id,
+            query,
+            budget,
+            steps=[],
+            path_score=0.0,
+            insufficient=True,
             evidence_note="Needs more information — no indexed code matched this question.",
         )
 
     best_seed = seed_hits[0]
     first = scored_hit_to_flow_step(best_seed, query, project_id, index, reason="query match")
     if first is None:
-        return CodeFlowResult(
-            project_id=project_id,
-            query=query,
-            insufficient_evidence=True,
+        return _flow_result(
+            project_id,
+            query,
+            budget,
+            steps=[],
+            path_score=0.0,
+            insufficient=True,
             evidence_note="Needs more information — no indexed code matched this question.",
         )
 
     if first.relevance_score < RELEVANCE_SUFFICIENT:
-        return CodeFlowResult(
-            project_id=project_id,
-            query=query,
+        return _flow_result(
+            project_id,
+            query,
+            budget,
             steps=[first],
-            summary=format_flow_summary([first]),
-            insufficient_evidence=True,
+            path_score=0.0,
+            insufficient=True,
             evidence_note="Needs more information — nothing relevant was found in project memory.",
+            flow_intent="general",
         )
 
     if root_path is None and memory_store is not None:
@@ -911,8 +1015,9 @@ def trace_code_flow(
         root_path = ProjectIndexStore(memory_store).get_project_root(project_id) or getattr(index, "root_path", "")
 
     lookups = build_index_lookups(index)
-    enrich_lookups(root_path or "", lookups)
     traversal_intent = classify_flow_traversal_intent(query)
+    if not budget.exhausted():
+        enrich_lookups(root_path or "", lookups, budget)
 
     refined = _select_implementable_seed(
         seed_hits,
@@ -922,21 +1027,27 @@ def trace_code_flow(
         lookups,
         root_path or "",
         traversal_intent,
+        budget,
     )
     if refined is not None:
         first = refined
 
-    steps, path_score = _beam_search_trace(
-        first,
-        query,
-        project_id,
-        index,
-        lookups,
-        root_path or "",
-        max_steps,
-        min_relevance,
-        traversal_intent,
-    )
+    if budget.exhausted():
+        steps = [first]
+        path_score = score_flow_path(steps, query, traversal_intent)
+    else:
+        steps, path_score = _beam_search_trace(
+            first,
+            query,
+            project_id,
+            index,
+            lookups,
+            root_path or "",
+            max_steps,
+            min_relevance,
+            traversal_intent,
+            budget,
+        )
 
     for i, step in enumerate(steps):
         step.path_role = classify_step_path_role(
@@ -961,17 +1072,54 @@ def trace_code_flow(
             + " Static evidence only — path uses weak or import edges where stronger call evidence was not found."
         ).strip()
 
+    return _flow_result(
+        project_id,
+        query,
+        budget,
+        steps=result_steps,
+        path_score=path_score,
+        insufficient=insufficient,
+        evidence_note=evidence_note,
+        flow_intent=traversal_intent.kind,
+        process_steps=process_steps,
+        supporting_steps=supporting_steps,
+    )
+
+
+def _flow_result(
+    project_id: str,
+    query: str,
+    budget: FlowBudget,
+    *,
+    steps: List[FlowStep],
+    path_score: float,
+    insufficient: bool,
+    evidence_note: str,
+    flow_intent: str = "general",
+    process_steps: Optional[List[FlowStep]] = None,
+    supporting_steps: Optional[List[FlowStep]] = None,
+) -> CodeFlowResult:
+    """Attach the budget outcome so a stopped trace is explicit."""
+    note = evidence_note
+    if budget.truncated:
+        reason = budget.reason or "budget"
+        note = (
+            f"Trace truncated ({reason}). Returning the partial path found "
+            f"before the budget was exhausted. {note}"
+        ).strip()
     return CodeFlowResult(
         project_id=project_id,
         query=query,
-        steps=result_steps,
-        summary=format_flow_summary(result_steps),
+        steps=steps,
+        summary=format_flow_summary(steps) if steps else "",
         insufficient_evidence=insufficient,
-        evidence_note=evidence_note,
-        flow_intent=traversal_intent.kind,
+        evidence_note=note,
+        flow_intent=flow_intent,
         path_score=path_score,
-        process_steps=process_steps,
-        supporting_steps=supporting_steps,
+        process_steps=process_steps if process_steps is not None else [],
+        supporting_steps=supporting_steps if supporting_steps is not None else [],
+        truncated=budget.truncated,
+        truncation_reason=budget.reason if budget.truncated else "",
     )
 
 
@@ -988,6 +1136,8 @@ def code_flow_result_to_dict(result: CodeFlowResult) -> Dict[str, Any]:
         "path_score": round(result.path_score, 4),
         "insufficient_evidence": result.insufficient_evidence,
         "evidence_note": result.evidence_note,
+        "truncated": result.truncated,
+        "truncation_reason": result.truncation_reason,
         "static_evidence_disclaimer": (
             "Path order reflects static source evidence, not proven runtime execution order."
         ),

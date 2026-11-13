@@ -368,6 +368,7 @@ def search_index_keyword(
     query: str,
     index,
     limit: int = 8,
+    budget=None,
 ) -> List[ScoredMemory]:
     """Rank indexed files and symbols by keyword overlap."""
     if index is None or not getattr(index, "files", None):
@@ -380,6 +381,8 @@ def search_index_keyword(
     )
 
     for file_record in index.files:
+        if budget is not None and budget.over_time():
+            break
         path = getattr(file_record, "path", "")
         if not path:
             continue
@@ -404,6 +407,8 @@ def search_index_keyword(
             ))
 
         for sym in getattr(file_record, "symbols", []) or []:
+            if budget is not None and budget.over_time():
+                break
             sym_text = build_index_search_text(file_record, sym)
             sscore, sreasons = score_index_record(
                 query, sym_text, path,
@@ -641,9 +646,10 @@ def search_index_hybrid(
     limit: int = 8,
     provider=None,
     memory_store=None,
+    budget=None,
 ) -> List[ScoredMemory]:
     """Fuse index keyword + semantic scores."""
-    kw = search_index_keyword(project_id, query, index, limit=limit * 3)
+    kw = search_index_keyword(project_id, query, index, limit=limit * 3, budget=budget)
     sem = search_index_semantic(
         project_id,
         query,
@@ -720,6 +726,7 @@ def search_index_records(
     index,
     limit: Optional[int] = None,
     memory_store=None,
+    budget=None,
 ) -> List[ScoredMemory]:
     """Search project index using keyword or hybrid based on config."""
     if index is None:
@@ -727,9 +734,9 @@ def search_index_records(
     lim = limit if limit is not None else get_index_search_limit()
     if embeddings_enabled():
         return search_index_hybrid(
-            project_id, query, index, limit=lim, memory_store=memory_store
+            project_id, query, index, limit=lim, memory_store=memory_store, budget=budget,
         )
-    return search_index_keyword(project_id, query, index, limit=lim)
+    return search_index_keyword(project_id, query, index, limit=lim, budget=budget)
 
 
 def read_indexed_snippet(

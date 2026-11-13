@@ -15,7 +15,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Set
+from typing import Dict, List, Optional, Any, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ SKIP_DIRS = {
 }
 
 MAX_FILE_SIZE = 1_000_000       # 1MB per file
-MAX_FILES = 5000                # cap total indexed files
+MAX_FILES = 5000                # default cap; live limit is get_max_index_files()
 
 
 @dataclass
@@ -287,6 +287,19 @@ class PathSecurityError(Exception):
     pass
 
 
+class IndexFileLimitError(RuntimeError):
+    """Raised when OVERHAUST_INDEX_FILE_LIMIT=error and the walk exceeds the cap."""
+
+    def __init__(self, limit: int, dropped: int, indexed: int):
+        self.limit = limit
+        self.dropped = dropped
+        self.indexed = indexed
+        super().__init__(
+            f"Index file limit exceeded: kept {indexed}, dropped {dropped}, limit {limit}. "
+            "Raise OVERHAUST_MAX_INDEX_FILES or set OVERHAUST_INDEX_FILE_LIMIT=warn."
+        )
+
+
 class ProjectIndexer:
     """Indexes an explicitly authorized project directory."""
 
@@ -302,8 +315,17 @@ class ProjectIndexer:
             raise PathSecurityError(f"Path is not a directory: {root}")
         return root
 
-    def _iter_files(self, root: Path) -> List[Path]:
+    def _iter_files(self, root: Path) -> Tuple[List[Path], int]:
+        """Return eligible files and how many were dropped past the cap.
+
+        The walk keeps counting after the cap so the warning or error can
+        report the real drop count. Dropped files are not read or indexed.
+        """
+        from packages.shared.config import get_index_file_limit_mode, get_max_index_files
+
+        limit = get_max_index_files()
         files: List[Path] = []
+        dropped = 0
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith('.')]
             for fname in filenames:
@@ -320,10 +342,22 @@ class ProjectIndexer:
                     p.resolve().relative_to(root)
                 except (OSError, ValueError):
                     continue
+                if len(files) >= limit:
+                    dropped += 1
+                    continue
                 files.append(p)
-                if len(files) >= MAX_FILES:
-                    return files
-        return files
+        if dropped:
+            if get_index_file_limit_mode() == "error":
+                raise IndexFileLimitError(limit, dropped, len(files))
+            logger.warning(
+                "Index truncated at %s files; dropped %s eligible files under %s. "
+                "Raise OVERHAUST_MAX_INDEX_FILES or set OVERHAUST_INDEX_FILE_LIMIT=error "
+                "to fail instead of truncating.",
+                limit,
+                dropped,
+                root,
+            )
+        return files, dropped
 
     def index_file(self, path: Path, root: Path) -> Optional[FileIndex]:
         try:
@@ -351,8 +385,9 @@ class ProjectIndexer:
 
     def index_project(self, root_path: str, project_id: str) -> ProjectIndex:
         root = self._validate_root(root_path)
+        paths, dropped = self._iter_files(root)
         files: List[FileIndex] = []
-        for p in self._iter_files(root):
+        for p in paths:
             idx = self.index_file(p, root)
             if idx:
                 files.append(idx)
@@ -362,8 +397,12 @@ class ProjectIndexer:
         stats: Dict[str, int] = {}
         for f in files:
             stats[f.extension] = stats.get(f.extension, 0) + 1
+        from packages.shared.config import get_max_index_files
+
         stats['symbols'] = sum(len(f.symbols) for f in files)
         stats['config_files'] = sum(1 for f in files if f.is_config)
+        stats['files_dropped'] = dropped
+        stats['file_limit'] = get_max_index_files()
         return ProjectIndex(
             project_id=project_id,
             root_path=str(root),
@@ -385,7 +424,8 @@ class ProjectIndexer:
         Renames detected by matching content hash of deleted+added files.
         """
         root = self._validate_root(root_path or previous.root_path)
-        current_paths = {str(p.relative_to(root)): p for p in self._iter_files(root)}
+        current_files, _dropped = self._iter_files(root)
+        current_paths = {str(p.relative_to(root)): p for p in current_files}
         old_by_path = {f.path: f for f in previous.files}
 
         added, modified, deleted = [], [], []
