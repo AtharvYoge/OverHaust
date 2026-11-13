@@ -10,3 +10,6 @@ fastembed==0.6.0
 
 # Optional: development/test tooling
 pytest==8.3.3
+
+# Python 3.10 has no tomllib. 3.11 and newer use the standard library.
+tomli==2.2.1; python_version < "3.11"

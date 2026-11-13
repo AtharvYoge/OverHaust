@@ -8,11 +8,6 @@ from typing import Any, Dict, List, Optional
 TRUST_SUFFICIENT = 0.55
 RELEVANCE_SUFFICIENT = 0.15
 
-_ENTRY_ANCHORS = (
-    "anchor: entry symbol",
-    "anchor: application entry file",
-    "anchor: symbol on entry file",
-)
 _OVERVIEW_ANCHOR = "anchor: repository overview"
 _MIGRATION_ANCHOR = "anchor: schema migration"
 _DEFINITION_KINDS = frozenset({"interface", "type", "class", "struct", "enum"})
@@ -44,10 +39,6 @@ def _metadata(hit: Any) -> Dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
-def _has_entry_anchor(scored: List[Any]) -> bool:
-    return any(reason in _ENTRY_ANCHORS for hit in scored for reason in _reasons(hit))
-
-
 def _has_overview_anchor(scored: List[Any]) -> bool:
     return any(_OVERVIEW_ANCHOR in _reasons(hit) for hit in scored)
 
@@ -56,15 +47,40 @@ def _has_migration_anchor(scored: List[Any]) -> bool:
     return any(_MIGRATION_ANCHOR in _reasons(hit) for hit in scored)
 
 
-def _has_model_definition(scored: List[Any]) -> bool:
-    """A named interface, type, class, struct, or enum, not a keyword on any symbol."""
+def _has_model_definition(scored: List[Any], query: str) -> bool:
+    """A subject-matching model definition, not an unrelated class or a test.
+
+    A path qualifier such as ``warehouse`` selects that package. It does not
+    have to appear inside the class name. Two unqualified matches are not one
+    resolved model.
+    """
+    from packages.retrieval.index_ranking import (
+        is_test_reference_path,
+        path_has_qualifiers,
+        split_subject_qualifiers,
+        subject_identifiers,
+        symbol_matches_subject,
+    )
+
+    names, qualifiers = split_subject_qualifiers(subject_identifiers(query))
+    if not names:
+        return False
+    matched = set()
     for hit in scored:
-        kind = str(_metadata(hit).get("symbol_kind") or "").lower()
+        meta = _metadata(hit)
+        kind = str(meta.get("symbol_kind") or "").lower()
         if kind not in _DEFINITION_KINDS:
             continue
-        if any(reason.startswith("symbol name ") for reason in _reasons(hit)):
-            return True
-    return False
+        path = str(meta.get("file_path") or meta.get("source_ref") or "")
+        if is_test_reference_path(path):
+            continue
+        name = str(meta.get("symbol_name") or "")
+        if not symbol_matches_subject(name, names):
+            continue
+        if not path_has_qualifiers(path, qualifiers):
+            continue
+        matched.add(path)
+    return len(matched) == 1
 
 
 def _definition_role(query: str) -> Optional[str]:
@@ -102,15 +118,237 @@ def _definition_role(query: str) -> Optional[str]:
     return "either"
 
 
+def _query_names_entry(query: str, name: str) -> bool:
+    if not name:
+        return False
+    return bool(re.search(rf"\b{re.escape(name)}\b", query or "", re.I))
+
+
+# A filename anchor is a ranking signal. It does not prove an entry point.
+_NO_DECLARED_ENTRY_NOTE = (
+    "Low confidence — retrieved files do not include a declared application entry point."
+)
+# Missing role metadata means detection has not run. That is not evidence of absence.
+_UNCOMPUTED_ENTRY_NOTE = (
+    "Low confidence — entry point role was not established for the retrieved files."
+)
+_AMBIGUOUS_ENTRY_NOTE = (
+    "Low confidence — more than one application entry point was found."
+)
+
+
+def _structural_entry_note(query: str, scored: List[Any]) -> Optional[str]:
+    """Entry confidence from computed roles. Ranking anchors are not consulted.
+
+    ``None`` means no hit carries role metadata, so detection has not run.
+    An empty string means one unambiguous root, one named executable, or one
+    secondary flavor. Several secondaries stay low unless the query names one.
+    """
+    saw_computed = False
+    roots = set()
+    ambiguous = []
+    secondaries = []
+    for hit in scored:
+        meta = _metadata(hit)
+        if "entry_role" not in meta:
+            continue
+        saw_computed = True
+        role = meta.get("entry_role") or ""
+        path = str(meta.get("file_path") or meta.get("source_ref") or "")
+        name = str(meta.get("entry_name") or "")
+        if role == "root" and path:
+            roots.add(path)
+        elif role == "ambiguous" and path:
+            ambiguous.append((path, name))
+        elif role == "secondary" and path:
+            secondaries.append((path, name))
+    if not saw_computed:
+        return None
+    if len(roots) == 1 and not ambiguous:
+        return ""
+    if ambiguous and not roots:
+        selected = {
+            path for path, name in ambiguous
+            if _query_names_entry(query, name)
+        }
+        if len(selected) == 1:
+            return ""
+    if roots or ambiguous:
+        return _AMBIGUOUS_ENTRY_NOTE
+    secondary_paths = {path for path, _name in secondaries}
+    if len(secondary_paths) == 1:
+        return ""
+    if len(secondary_paths) > 1:
+        selected = {
+            path for path, name in secondaries
+            if _query_names_entry(query, name)
+        }
+        if len(selected) == 1:
+            return ""
+        return _AMBIGUOUS_ENTRY_NOTE
+    return _NO_DECLARED_ENTRY_NOTE
+
+
+def _entry_effect_note(scored: List[Any]) -> str:
+    """High only for one direct effect. Several files with the same name stay low."""
+    effects: Dict[str, set] = {}
+    for hit in scored:
+        meta = _metadata(hit)
+        role = meta.get("entry_role") or ""
+        direct = role == "effect" or "anchor: direct entry effect" in _reasons(hit)
+        if not direct:
+            continue
+        path = str(meta.get("file_path") or meta.get("source_ref") or "")
+        name = str(meta.get("entry_name") or "")
+        effects.setdefault(name, set()).add(path)
+    if not effects:
+        return (
+            "Low confidence — retrieved files do not include a direct effect "
+            "of the application entry."
+        )
+    if any(len(paths) > 1 for paths in effects.values()):
+        return "Low confidence — more than one file declares the same entry effect."
+    return ""
+
+
+def _symbol_definition_note(query: str, scored: List[Any]) -> str:
+    """High only when one non-test definition matches the name and its qualifier."""
+    from packages.retrieval.index_ranking import (
+        _SYMBOL_DEFINITION_KINDS,
+        definition_subjects,
+        is_test_reference_path,
+        path_has_qualifiers,
+        split_subject_qualifiers,
+        symbol_matches_subject,
+    )
+
+    names, qualifiers = split_subject_qualifiers(definition_subjects(query))
+    matched = set()
+    for hit in scored:
+        meta = _metadata(hit)
+        name = str(meta.get("symbol_name") or "")
+        kind = str(meta.get("symbol_kind") or "").lower()
+        path = str(meta.get("file_path") or meta.get("source_ref") or "")
+        if not names or not symbol_matches_subject(name, names):
+            continue
+        if is_test_reference_path(path) or kind not in _SYMBOL_DEFINITION_KINDS:
+            continue
+        if not path_has_qualifiers(path, qualifiers):
+            continue
+        matched.add(path)
+    if len(matched) == 1:
+        return ""
+    if len(matched) > 1:
+        return "Low confidence — more than one definition matches the requested symbol."
+    return "Low confidence — retrieved files do not include a matching definition."
+
+
+def _execution_flow_note(scored: List[Any]) -> str:
+    """High only when the retrieved path includes the requested step and its hop."""
+    reasons = [reason for hit in scored for reason in _reasons(hit)]
+    if "flow: subject missing" in reasons:
+        return "Low confidence — the requested step was not found in the indexed files."
+    if "flow: unresolved import" in reasons:
+        return "Low confidence — a project import does not resolve to an indexed file."
+    if "flow: missing hop" in reasons:
+        return (
+            "Low confidence — a direct continuation is indexed but not in "
+            "the retrieved flow."
+        )
+    if "flow: several continuations" in reasons:
+        return "Low confidence — more than one direct continuation was found."
+    return ""
+
+
+def _general_retrieval_note(query: str, scored: List[Any]) -> str:
+    """A named symbol or module can answer a general question.
+
+    A partial token, such as ``screen`` inside ``EntryScreen``, does not.
+    Two production definitions of the same name are not resolved by rank 1.
+    Hits with no token breakdown are left alone: absence of a reason is not
+    evidence of a weak match.
+    """
+    from packages.retrieval.index_ranking import (
+        _name_tokens,
+        _word_forms,
+        is_test_reference_path,
+        subject_identifiers,
+    )
+
+    identifiers = subject_identifiers(query)
+    behavior = bool(re.search(r"\bhow (?:does|is|do)\b|\bwhat does\b", query or "", re.I))
+    exact_symbol = False
+    exact_path = False
+    saw_breakdown = False
+    same_name: Dict[str, set] = {}
+    pattern = re.compile(r"(?:keyword|symbol name|qualified symbol) '([^']+)'")
+    for hit in scored:
+        meta = _metadata(hit)
+        name = str(meta.get("symbol_name") or "")
+        path = str(meta.get("file_path") or meta.get("source_ref") or "")
+        terms = set()
+        for reason in _reasons(hit):
+            match = pattern.search(reason)
+            if match:
+                terms.add(match.group(1).lower())
+        if terms:
+            saw_breakdown = True
+        tokens = _name_tokens(name) if name else set()
+        if name and not is_test_reference_path(path):
+            if any(_word_forms(ident) & tokens for ident in identifiers):
+                same_name.setdefault(name.lower(), set()).add(path)
+        if name and any(name.lower() in _word_forms(ident) for ident in identifiers):
+            exact_symbol = True
+        segments = {
+            part.rsplit(".", 1)[0].lower()
+            for part in path.replace("\\", "/").split("/")
+            if part
+        }
+        if any(ident.lower() in segments for ident in identifiers):
+            exact_path = True
+        if tokens and any(
+            ident.lower() in tokens and name.lower() != ident.lower() for ident in identifiers
+        ):
+            saw_breakdown = True
+    if any(len(paths) > 1 for paths in same_name.values()):
+        return (
+            "Low confidence — more than one definition matches the requested symbol."
+        )
+    if exact_symbol or (exact_path and behavior):
+        return ""
+    if not saw_breakdown:
+        return ""
+    return (
+        "Low confidence — a single keyword match does not establish "
+        "that this answers the question."
+    )
+
+
 def _coverage_note(query: str, scored: List[Any]) -> str:
     """Low-confidence note when a recognized question is only partly answered."""
     from packages.retrieval.index_ranking import (
-        is_entry_point_query,
+        classify_structural_intent,
         is_repository_overview_query,
     )
 
-    if is_entry_point_query(query) and not _has_entry_anchor(scored):
-        return "Low confidence — retrieved files do not include an application entry point."
+    intent = classify_structural_intent(query)
+    if intent == "application_entry":
+        structural = _structural_entry_note(query, scored)
+        if structural is not None:
+            return structural
+        return _UNCOMPUTED_ENTRY_NOTE
+    if intent == "entry_effect":
+        return _entry_effect_note(scored)
+    if intent == "symbol_definition":
+        return _symbol_definition_note(query, scored)
+    if intent == "execution_flow":
+        return _execution_flow_note(scored)
+    if intent == "general_retrieval":
+        note = _general_retrieval_note(query, scored)
+        if note:
+            return note
+    if intent == "negative_or_unrecognized":
+        return "Low confidence — the question does not identify a structure in this repository."
 
     if is_repository_overview_query(query) and not _has_overview_anchor(scored):
         return "Low confidence — no repository overview document was found."
@@ -119,7 +357,7 @@ def _coverage_note(query: str, scored: List[Any]) -> str:
     if role is None:
         return ""
 
-    has_model = _has_model_definition(scored)
+    has_model = _has_model_definition(scored, query)
     has_migration = _has_migration_anchor(scored)
     if role == "model" and not has_model:
         return "Low confidence — a model definition was not found."

@@ -79,14 +79,53 @@ def test_entry_point_without_anchor_is_low_confidence():
     assert _label(assessment) == "low"
 
 
-def test_entry_anchor_permits_high_confidence():
+def test_entry_anchor_without_role_is_not_high_confidence():
+    """A Rust or TypeScript filename anchor does not establish high confidence."""
     assessment = assess_evidence(
         [_hit(5.5, ["anchor: entry symbol"], path="src/main.rs", symbol="main")],
         "Where is the application's entry point?",
     )
     assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"].startswith("Low confidence —")
+    assert "was not established" in assessment["evidence_note"]
+    assert "do not include" not in assessment["evidence_note"]
+    assert _label(assessment) == "low"
+
+
+def test_structural_root_is_high_confidence_without_filename_anchor():
+    hit = _hit(8.0, ["anchor: root entry role"], path="app/cli.py", symbol="")
+    hit.memory["metadata"]["entry_role"] = "root"
+    hit.memory["metadata"]["entry_name"] = "desk"
+    assessment = assess_evidence([hit], "Where is the application's entry point?")
+    assert assessment["insufficient_evidence"] is False
     assert assessment["evidence_note"] == ""
     assert _label(assessment) == "high"
+
+
+def test_ambiguous_entries_stay_low_until_the_query_names_one():
+    billing = _hit(5.0, ["anchor: ambiguous entry"], path="cmd/billing/main.go", symbol="")
+    kitchen = _hit(5.0, ["anchor: ambiguous entry"], path="cmd/kitchen/main.go", symbol="")
+    billing.memory["metadata"]["entry_role"] = "ambiguous"
+    billing.memory["metadata"]["entry_name"] = "billing"
+    kitchen.memory["metadata"]["entry_role"] = "ambiguous"
+    kitchen.memory["metadata"]["entry_name"] = "kitchen"
+    unnamed = assess_evidence([billing, kitchen], "Where is the application's entry point?")
+    assert unnamed["insufficient_evidence"] is False
+    assert "more than one" in unnamed["evidence_note"]
+    assert _label(unnamed) == "low"
+    named = assess_evidence([billing, kitchen], "Where is the billing entry point?")
+    assert named["evidence_note"] == ""
+    assert _label(named) == "high"
+
+
+def test_computed_empty_role_with_basename_anchor_is_low():
+    hit = _hit(4.0, ["anchor: application entry file"], path="src/main.rs", symbol="")
+    hit.memory["metadata"]["entry_role"] = ""
+    hit.memory["metadata"]["entry_name"] = ""
+    assessment = assess_evidence([hit], "Where is the application's entry point?")
+    assert assessment["insufficient_evidence"] is False
+    assert "declared application entry point" in assessment["evidence_note"]
+    assert _label(assessment) == "low"
 
 
 def test_point_symbol_alone_does_not_answer_entry_point():

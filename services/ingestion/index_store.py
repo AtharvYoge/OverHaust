@@ -78,6 +78,13 @@ class ProjectIndexStore:
                 )
             except sqlite3.OperationalError:
                 pass
+            for column in ("entry_role TEXT", "entry_name TEXT"):
+                try:
+                    conn.execute(
+                        f"ALTER TABLE project_index_files ADD COLUMN {column}"
+                    )
+                except sqlite3.OperationalError:
+                    pass
             conn.commit()
 
     def load_index(self, project_id: str) -> Optional[ProjectIndex]:
@@ -128,12 +135,15 @@ class ProjectIndexStore:
                 conn.execute("""
                     INSERT INTO project_index_files
                     (project_id, path, extension, size, sha256, token_count,
-                     imports, exports, is_config, line_count)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     imports, exports, is_config, line_count,
+                     entry_role, entry_name)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     index.project_id, f.path, f.extension, f.size, f.sha256,
                     f.token_count, json.dumps(f.imports), json.dumps(f.exports),
                     1 if f.is_config else 0, f.line_count,
+                    getattr(f, "entry_role", None),
+                    getattr(f, "entry_name", "") or "",
                 ))
                 for sym in f.symbols:
                     conn.execute("""
@@ -358,6 +368,9 @@ class ProjectIndexStore:
 
         files: List[FileIndex] = []
         for row in file_rows:
+            keys = row.keys()
+            stored_role = row["entry_role"] if "entry_role" in keys else None
+            stored_name = row["entry_name"] if "entry_name" in keys else ""
             files.append(FileIndex(
                 path=row["path"],
                 extension=row["extension"] or "",
@@ -369,5 +382,7 @@ class ProjectIndexStore:
                 exports=json.loads(row["exports"] or "[]"),
                 is_config=bool(row["is_config"]),
                 line_count=int(row["line_count"] or 0),
+                entry_role=stored_role,
+                entry_name=stored_name or "",
             ))
         return files

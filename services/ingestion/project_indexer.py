@@ -63,6 +63,9 @@ class FileIndex:
     exports: List[str] = field(default_factory=list)
     is_config: bool = False
     line_count: int = 0
+    # None: this record predates entry-role detection. "" : detected, no role.
+    entry_role: Optional[str] = None
+    entry_name: str = ""
 
 
 @dataclass
@@ -92,6 +95,7 @@ _PATTERNS = {
         # Match only through `(` so nested Function()/named-param parens cannot hide
         # the definition. Do not assume Future/void. `async` may sit between `)` and `{`.
         # The java-ish pattern misses `_foo` (`[a-z]` only) and `) async {`.
+        # Call lines such as `return save()` are skipped for every language.
         re.compile(
             r'^\s*(?:@[\w.]+(?:\([^)]*\))?\s*)*'
             r'(?:(?:abstract|static|external|factory)\s+)*'
@@ -122,6 +126,10 @@ _PATTERNS = {
     ],
 }
 
+# The last function pattern is shaped like a typed call. Skip statement lines
+# in every language so `return save()` is not stored as a function definition.
+_CALL_SHAPED_FUNCTION_PATTERNS = frozenset(_PATTERNS["function"][-1:])
+
 _DART_EXPORT_PATTERN = re.compile(r"^\s*export\s+['\"]([^'\"]+)['\"]", re.M)
 _DART_INVOKE_METHOD = re.compile(
     r"\.invokeMethod(?:<[^>]+>)?\(\s*['\"]([^'\"]+)['\"]",
@@ -135,6 +143,11 @@ _IMPORT_PATTERNS = [
     re.compile(r'^\s*#include\s+[<"]([^>"]+)[>"]', re.M),                                # c/cpp
     re.compile(r'^\s*use\s+([\w:]+)', re.M),                                             # rust
     re.compile(r'^\s*require\s*\(\s*[\'"]([^\'"]+)[\'"]', re.M),                         # commonjs
+    # Go import paths. A slash keeps single-token standard-library names out.
+    re.compile(
+        r'^\s*(?:import\s+)?"([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+)"',
+        re.M,
+    ),
 ]
 
 _EXPORT_PATTERNS = [
@@ -178,7 +191,7 @@ def _is_dart_statement_match(text: str, pos: int) -> bool:
 # alone leaves every file "unchanged" and silently preserves stale symbols.
 # Fingerprinting the extraction rules makes that staleness detectable, so a
 # pattern edit forces a full re-extraction without anyone remembering to.
-_EXTRACTOR_REVISION = "2"
+_EXTRACTOR_REVISION = "7"
 
 
 def _compute_extractor_fingerprint() -> str:
@@ -217,6 +230,8 @@ def _extract_symbols(text: str, file_path: str) -> List[Symbol]:
         for pat in pats:
             for m in pat.finditer(text):
                 name = m.group(1)
+                if kind == "function" and pat in _CALL_SHAPED_FUNCTION_PATTERNS and _is_dart_statement_match(text, m.start()):
+                    continue
                 if is_dart and kind == "function" and _is_dart_statement_match(text, m.start()):
                     continue
                 if kind == 'platform_channel':
@@ -341,6 +356,8 @@ class ProjectIndexer:
             idx = self.index_file(p, root)
             if idx:
                 files.append(idx)
+        from packages.retrieval.entry_roles import assign_entry_roles
+        assign_entry_roles(root, files)
         deps: Dict[str, List[str]] = {f.path: f.imports for f in files if f.imports}
         stats: Dict[str, int] = {}
         for f in files:
@@ -426,6 +443,8 @@ class ProjectIndexer:
                 if idx:
                     new_files.append(idx)
 
+        from packages.retrieval.entry_roles import assign_entry_roles
+        assign_entry_roles(root, new_files)
         deps = {f.path: f.imports for f in new_files if f.imports}
         stats: Dict[str, int] = {}
         for f in new_files:

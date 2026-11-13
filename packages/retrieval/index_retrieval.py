@@ -95,6 +95,10 @@ def index_hit_to_memory(
         meta["symbol_name"] = getattr(symbol, "name", "")
         meta["symbol_kind"] = getattr(symbol, "kind", "")
         meta["symbol_line"] = getattr(symbol, "line", 0)
+    role = getattr(file_record, "entry_role", None)
+    if role is not None:
+        meta["entry_role"] = role
+        meta["entry_name"] = getattr(file_record, "entry_name", "") or ""
 
     mem_id = _stable_index_id(
         project_id,
@@ -183,6 +187,39 @@ def _path_term_match(path: str, term: str) -> bool:
     return _matches_index_term(path, term)
 
 
+_ENTRY_LEXICAL_TERMS = frozenset({
+    "entry", "entries", "point", "points", "main", "mains",
+})
+
+
+def _role_kwargs(file_record) -> dict:
+    """Pass computed roles through. Omit the keys for a legacy index record."""
+    role = getattr(file_record, "entry_role", None)
+    if role is None:
+        return {}
+    return {
+        "entry_role": role,
+        "entry_name": getattr(file_record, "entry_name", "") or "",
+    }
+
+
+def _suppress_entry_lexical(query: str, term: str, path: str, entry_role: Optional[str]) -> bool:
+    """Drop entry/point/main tokens unless this file is a real entry.
+
+    Legacy records (``entry_role is None``) keep the old keyword behavior.
+    Rust and TypeScript/JavaScript basename fallbacks are not suppressed.
+    """
+    if entry_role is None or entry_role or term.lower() not in _ENTRY_LEXICAL_TERMS:
+        return False
+    from packages.retrieval.index_ranking import (
+        _is_conventional_entry_path,
+        classify_structural_intent,
+    )
+    if classify_structural_intent(query) not in {"application_entry", "entry_effect"}:
+        return False
+    return not _is_conventional_entry_path(path)
+
+
 def score_index_record(
     query: str,
     search_text: str,
@@ -190,6 +227,13 @@ def score_index_record(
     *,
     symbol_name: Optional[str] = None,
     is_config: bool = False,
+    entry_role: Optional[str] = None,
+    entry_name: str = "",
+    direct_effect: bool = False,
+    indirect_effect: bool = False,
+    flow_subject: bool = False,
+    flow_continuation: bool = False,
+    symbol_kind: str = "",
 ) -> Tuple[float, List[str]]:
     """Keyword score for one index record with intent-aware adjustments."""
     from packages.retrieval.index_ranking import (
@@ -212,13 +256,21 @@ def score_index_record(
 
     q_words = _expand_identifier_keywords(_keywords(query))
     if not q_words:
-        anchor, anchor_reasons = semantic_anchor_adjustment(query, path, symbol_name, 0.0)
+        anchor, anchor_reasons = semantic_anchor_adjustment(
+            query, path, symbol_name, 0.0,
+            entry_role=entry_role, entry_name=entry_name,
+            direct_effect=direct_effect, indirect_effect=indirect_effect,
+            flow_subject=flow_subject, flow_continuation=flow_continuation,
+            symbol_kind=symbol_kind,
+        )
         if anchor <= 0:
             return 0.0, []
         return anchor, anchor_reasons
 
     matched = 0
     for qw in q_words:
+        if _suppress_entry_lexical(query, qw, path, entry_role):
+            continue
         variants = _keyword_variants(qw)
         content_hit = any(_matches_index_term(content_text, variant) for variant in variants)
         path_hit = any(_path_term_match(path, variant) for variant in variants)
@@ -234,6 +286,8 @@ def score_index_record(
     if symbol_name:
         sym_l = symbol_name.lower()
         for qw in q_words:
+            if _suppress_entry_lexical(query, qw, path, entry_role):
+                continue
             if len(qw) >= 3 and _matches_index_term(symbol_name, qw):
                 content_matched = True
                 if f"symbol name '{qw}'" not in reasons:
@@ -245,7 +299,13 @@ def score_index_record(
                 reasons.append(f"qualified symbol '{symbol_name}'")
 
     if matched == 0:
-        anchor, anchor_reasons = semantic_anchor_adjustment(query, path, symbol_name, 0.0)
+        anchor, anchor_reasons = semantic_anchor_adjustment(
+            query, path, symbol_name, 0.0,
+            entry_role=entry_role, entry_name=entry_name,
+            direct_effect=direct_effect, indirect_effect=indirect_effect,
+            flow_subject=flow_subject, flow_continuation=flow_continuation,
+            symbol_kind=symbol_kind,
+        )
         if anchor <= 0:
             return 0.0, []
         return anchor, anchor_reasons
@@ -272,11 +332,35 @@ def score_index_record(
         path_only_match=path_only,
         is_config=is_config,
     )
-    anchor, anchor_reasons = semantic_anchor_adjustment(query, path, symbol_name, adjusted)
+    anchor, anchor_reasons = semantic_anchor_adjustment(
+        query, path, symbol_name, adjusted,
+        entry_role=entry_role, entry_name=entry_name,
+        direct_effect=direct_effect, indirect_effect=indirect_effect,
+        flow_subject=flow_subject, flow_continuation=flow_continuation,
+        symbol_kind=symbol_kind,
+    )
     if anchor:
         adjusted += anchor
         out = out + anchor_reasons
     return adjusted, out
+
+
+def _structural_sets(query: str, files):
+    """Direct, indirect, and flow paths for one question. Empty when unused."""
+    from packages.retrieval.entry_roles import (
+        direct_import_targets,
+        indirect_import_targets,
+    )
+    from packages.retrieval.flow_completeness import flow_subject_paths
+    from packages.retrieval.index_ranking import classify_structural_intent
+
+    intent = classify_structural_intent(query)
+    if intent == "entry_effect":
+        return direct_import_targets(files), indirect_import_targets(files), set(), set()
+    if intent == "execution_flow":
+        subjects, continuations, _unresolved = flow_subject_paths(files, query)
+        return set(), set(), subjects, continuations
+    return set(), set(), set(), set()
 
 
 def search_index_keyword(
@@ -291,6 +375,9 @@ def search_index_keyword(
 
     indexed_at = getattr(index, "indexed_at", "") or ""
     candidates: List[ScoredMemory] = []
+    direct_paths, indirect_paths, subject_paths, continuation_paths = _structural_sets(
+        query, index.files,
+    )
 
     for file_record in index.files:
         path = getattr(file_record, "path", "")
@@ -301,6 +388,11 @@ def search_index_keyword(
         fscore, freasons = score_index_record(
             query, file_text, path,
             is_config=getattr(file_record, "is_config", False),
+            direct_effect=path in direct_paths,
+            indirect_effect=path in indirect_paths,
+            flow_subject=path in subject_paths,
+            flow_continuation=path in continuation_paths,
+            **_role_kwargs(file_record),
         )
         if fscore > 0:
             mem = index_hit_to_memory(project_id, file_record, indexed_at=indexed_at)
@@ -316,7 +408,13 @@ def search_index_keyword(
             sscore, sreasons = score_index_record(
                 query, sym_text, path,
                 symbol_name=getattr(sym, "name", ""),
+                symbol_kind=getattr(sym, "kind", ""),
                 is_config=getattr(file_record, "is_config", False),
+                direct_effect=path in direct_paths,
+                indirect_effect=path in indirect_paths,
+                flow_subject=path in subject_paths,
+                flow_continuation=path in continuation_paths,
+                **_role_kwargs(file_record),
             )
             if sscore > 0:
                 sym_score = sscore + 0.5  # slight boost for direct symbol hit
@@ -332,7 +430,10 @@ def search_index_keyword(
 
     candidates.sort(key=lambda s: s.score, reverse=True)
     from packages.retrieval.index_ranking import rank_index_candidates
-    return rank_index_candidates(query, candidates)[:limit]
+    from packages.retrieval.flow_completeness import annotate_flow
+    ranked = rank_index_candidates(query, candidates)[:limit]
+    annotate_flow(query, ranked, index.files)
+    return ranked
 
 
 def _index_content_hash(text: str) -> str:
@@ -413,6 +514,9 @@ def _build_semantic_work_items(
         return items
 
     cap = _semantic_candidate_limit(limit)
+    direct_paths, indirect_paths, subject_paths, continuation_paths = _structural_sets(
+        query, getattr(index, "files", []) or [],
+    )
     ranked: List[Tuple[float, Dict[str, Any], str]] = []
 
     for file_record in getattr(index, "files", []) or []:
@@ -423,6 +527,11 @@ def _build_semantic_work_items(
         fscore, _ = score_index_record(
             query, file_text, path,
             is_config=getattr(file_record, "is_config", False),
+            direct_effect=path in direct_paths,
+            indirect_effect=path in indirect_paths,
+            flow_subject=path in subject_paths,
+            flow_continuation=path in continuation_paths,
+            **_role_kwargs(file_record),
         )
         if fscore > 0:
             mem = index_hit_to_memory(project_id, file_record, indexed_at=indexed_at)
@@ -432,7 +541,13 @@ def _build_semantic_work_items(
             sscore, _ = score_index_record(
                 query, sym_text, path,
                 symbol_name=getattr(sym, "name", ""),
+                symbol_kind=getattr(sym, "kind", ""),
                 is_config=getattr(file_record, "is_config", False),
+                direct_effect=path in direct_paths,
+            indirect_effect=path in indirect_paths,
+            flow_subject=path in subject_paths,
+            flow_continuation=path in continuation_paths,
+                **_role_kwargs(file_record),
             )
             if sscore > 0:
                 mem = index_hit_to_memory(

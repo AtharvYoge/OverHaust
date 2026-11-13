@@ -266,29 +266,304 @@ GENERIC_PATH_TOKENS = frozenset({
     "core",
 })
 
+# Rust and TypeScript/JavaScript filename fallback. Python ``main.py`` is not
+# an application entry unless a manifest or a root executable guard says so.
 _ENTRY_BASENAMES = frozenset({
     "main.rs",
     "main.tsx",
     "main.ts",
     "main.jsx",
     "main.js",
-    "main.py",
 })
+_ENTRY_QUERY = re.compile(
+    r"entry[\s-]?point|entrypoint|\bmain entry\b|"
+    r"\bapplication start\b|\bapp start\b|"
+    r"where does the application start|where does the app start|"
+    r"\bwhich file launches\b|\blaunches the program\b|"
+    r"\bwhere does execution begin\b|\bwhere does the program start\b|"
+    r"\bwhat file starts\b",
+    re.I,
+)
 
 _OVERVIEW_SUBJECT = re.compile(r"\b(repository|repo|project|codebase)\b", re.I)
 _OVERVIEW_PURPOSE = re.compile(r"\b(do|does|about|purpose)\b", re.I)
 
 
+_ENTRY_EFFECT_QUERY = re.compile(
+    r"what does .{0,80}\b(?:affect|impact)\b|"
+    r"\bentry effects?\b|"
+    r"\b(?:imported|invoked|called) (?:by|from) (?:the )?(?:entry|main)\b|"
+    r"\bwhat does (?:the |an |a )?(?:\w+ ){0,2}entry point (?:call|invoke|import|affect)\b|"
+    r"\bstartup file changes\b|"
+    r"\bif the startup file changes\b",
+    re.I,
+)
+_EXECUTION_FLOW_QUERY = re.compile(
+    r"\bexecution flow\b|\bcall flow\b|\btrace the\b|\bhow does\b.{0,60}\bflow\b|"
+    r"\bwhat happens after\b",
+    re.I,
+)
+_UNAVAILABLE_QUERY = re.compile(
+    r"\b(?:secret(?:\s+|-)key|api(?:\s+|-)key|private(?:\s+|-)key|"
+    r"access(?:\s+|-)token|credentials)\b",
+    re.I,
+)
+_SYMBOL_DEFINITION_QUERY = re.compile(
+    r"\b(?:defined|definition|declared|declaration)\b|\bwhere is\b.+\bdefined\b",
+    re.I,
+)
+_GENERIC_SUBJECT = frozenset({
+    "where", "what", "when", "which", "this", "that", "the", "and", "for",
+    "with", "from", "into", "does", "defined", "definition", "definitions",
+    "declare", "declared", "declaration", "model", "models", "schema",
+    "schemas", "object", "objects", "type", "types", "class", "classes",
+    "interface", "interfaces", "struct", "structs", "primary", "data",
+    "database", "table", "tables", "migration", "migrations", "file",
+    "files", "code", "function", "functions", "method", "methods", "symbol",
+    "module", "application", "entry", "point", "main", "changing", "change",
+})
+_MODEL_DEFINITION_KINDS = frozenset({"interface", "type", "class", "struct", "enum"})
+_SYMBOL_DEFINITION_KINDS = _MODEL_DEFINITION_KINDS | frozenset({"function", "method"})
+
+
 def is_entry_point_query(query: str) -> bool:
-    """True when the question asks where execution starts."""
-    q = (query or "").lower()
-    return "entry point" in q or "entrypoint" in q or "entry-point" in q
+    """True when the question asks where execution starts.
+
+    A question about what the entry affects is an entry-effect question, not
+    an application-entry question.
+    """
+    text = query or ""
+    if _ENTRY_EFFECT_QUERY.search(text):
+        return False
+    return bool(_ENTRY_QUERY.search(text))
+
+
+def is_entry_effect_query(query: str) -> bool:
+    """True when the question asks what the entry imports or changes."""
+    return bool(_ENTRY_EFFECT_QUERY.search(query or ""))
+
+
+def classify_structural_intent(query: str) -> str:
+    """Structural intent. Separate from flow/architecture keyword intent."""
+    text = query or ""
+    if not text.strip():
+        return "negative_or_unrecognized"
+    if is_entry_effect_query(text):
+        return "entry_effect"
+    if is_entry_point_query(text):
+        return "application_entry"
+    if is_repository_overview_query(text):
+        return "overview"
+    if is_schema_definition_query(text) or _is_model_definition_query(text):
+        return "schema"
+    if _EXECUTION_FLOW_QUERY.search(text):
+        return "execution_flow"
+    if _UNAVAILABLE_QUERY.search(text):
+        return "negative_or_unrecognized"
+    if _SYMBOL_DEFINITION_QUERY.search(text) and definition_subjects(text):
+        return "symbol_definition"
+    if re.search(r"\bwhere is\b", text, re.I) and not subject_identifiers(text):
+        return "negative_or_unrecognized"
+    return "general_retrieval"
+
+
+def definition_subjects(query: str) -> List[str]:
+    """Names between ``where is`` and the definition verb, including ``main``.
+
+    Words after the verb, such as ``in the desk binary``, are not part of the name.
+    """
+    named = re.search(
+        r"\b(?:definition|declaration) of\s+(?:the\s+)?([A-Za-z_][A-Za-z0-9_]*)\b",
+        query or "",
+        re.I,
+    )
+    if named and _SYMBOL_DEFINITION_QUERY.search(query or ""):
+        return [named.group(1)]
+    match = re.search(
+        r"\bwhere is\s+(.+?)\s+(?:defined|definition|declared|declaration)\b",
+        query or "",
+        re.I,
+    )
+    if match and _SYMBOL_DEFINITION_QUERY.search(query or ""):
+        kept = []
+        for word in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", match.group(1)):
+            if word.lower() == "main" or (
+                word.lower() not in _GENERIC_SUBJECT and len(word) >= 3
+            ):
+                kept.append(word)
+        if kept:
+            return kept
+    return subject_identifiers(query)
+
+
+def split_subject_qualifiers(subjects: List[str]) -> Tuple[List[str], List[str]]:
+    """CamelCase and snake_case names are the symbol. Other words can be a path."""
+    names = [subject for subject in subjects if any(char.isupper() for char in subject) or "_" in subject]
+    if not names:
+        return list(subjects), []
+    qualifiers = [subject for subject in subjects if subject not in names]
+    return names, qualifiers
+
+
+def subject_identifiers(query: str) -> List[str]:
+    """Non-generic names the question asks about."""
+    words = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", query or "")
+    return [word for word in words if word.lower() not in _GENERIC_SUBJECT and len(word) >= 3]
+
+
+def _name_tokens(name: str) -> set:
+    tokens = set()
+    for ident in re.findall(r"[A-Za-z0-9_]+", name or ""):
+        tokens.add(ident.lower())
+        separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", ident).replace("_", " ")
+        tokens.update(re.findall(r"[a-z0-9]+", separated.lower()))
+    return tokens
+
+
+def _word_forms(word: str) -> set:
+    lowered = word.lower()
+    forms = {lowered}
+    if lowered.endswith("s") and len(lowered) > 3:
+        forms.add(lowered[:-1])
+    else:
+        forms.add(lowered + "s")
+    return forms
+
+
+def symbol_matches_subject(symbol_name: str, subjects: List[str]) -> bool:
+    """True when a definition name is the subject, not a nearby word."""
+    if not symbol_name or not subjects:
+        return False
+    tokens = _name_tokens(symbol_name)
+    # Every requested name has to appear. One shared word is not the subject.
+    return all(_word_forms(subject) & tokens for subject in subjects)
+
+
+def mentions_any_subject(text: str, subjects: List[str]) -> bool:
+    """True when any requested name appears in a path or symbol."""
+    if not text or not subjects:
+        return False
+    tokens = _name_tokens(text)
+    return any(_word_forms(subject) & tokens for subject in subjects)
+
+
+def path_mentions_name_tokens(path: str, subjects: List[str]) -> bool:
+    """True when a schema path shares a token with the requested type name."""
+    names, _qualifiers = split_subject_qualifiers(subjects)
+    if not names:
+        return False
+    segments = set()
+    for part in (path or "").replace("\\", "/").split("/"):
+        segments.update(_name_tokens(part))
+    for name in names:
+        for token in _name_tokens(name):
+            if len(token) < 3:
+                continue
+            if _word_forms(token) & segments:
+                return True
+    return False
+
+
+def path_has_qualifiers(path: str, qualifiers: List[str]) -> bool:
+    """True when every qualifier is a path segment, not a substring of the symbol."""
+    if not qualifiers:
+        return True
+    segments = set()
+    for part in (path or "").replace("\\", "/").split("/"):
+        stem = part.rsplit(".", 1)[0]
+        segments.add(stem.lower())
+        segments.update(_name_tokens(stem))
+    return all(_word_forms(qualifier) & segments for qualifier in qualifiers)
+
+
+def schema_focus(query: str) -> Optional[str]:
+    """Separate a database schema question from a model question.
+
+    ``migration`` ranks schema declarations and migrations first.
+    ``model`` ranks class and type definitions first.
+    ``both`` and ``either`` keep both as answers.
+    """
+    text = query or ""
+    wants_model = bool(re.search(
+        r"\b(?:models?|objects?|types?|interfaces?|class(?:es)?|structs?)\b",
+        text,
+        re.I,
+    ))
+    wants_migration = bool(re.search(
+        r"\bmigrations?\b|\bdatabase schema\b|\bsql schema\b|\btable schema\b",
+        text,
+        re.I,
+    ))
+    if wants_model and wants_migration:
+        return "both"
+    if wants_migration:
+        return "migration"
+    if wants_model:
+        return "model"
+    if re.search(r"\bschemas?\b", text, re.I):
+        return "either"
+    return None
+
+
+def is_test_reference_path(path: str) -> bool:
+    """Test files can mention a definition. They are not the definition."""
+    norm = (path or "").replace("\\", "/").lower()
+    name = norm.rsplit("/", 1)[-1]
+    if (
+        name.startswith("test_")
+        or name.endswith("_test.py")
+        or name.endswith("_test.go")
+        or name.endswith("_test.dart")
+        or name.endswith("_test.rs")
+        or ".test." in name
+        or ".spec." in name
+    ):
+        return True
+    return any(part in {"test", "tests", "__tests__", "testing"} for part in norm.split("/")[:-1])
+
+
+def _query_names(query: str, name: str) -> bool:
+    if not name:
+        return False
+    return bool(re.search(rf"\b{re.escape(name)}\b", query or "", re.I))
+
+
+def _structural_entry_bonus(
+    query: str,
+    entry_role: Optional[str],
+    entry_name: str,
+) -> Optional[Tuple[float, str]]:
+    """Declared roles outrank a filename fallback. None means use the fallback."""
+    role = entry_role or ""
+    if role == "root":
+        return 8.0, "anchor: root entry role"
+    if role == "effect":
+        # Supporting evidence on an entry-location question. A launcher tier
+        # still sorts above this file even when the effect matches more words.
+        return 3.0, "anchor: entry supporting file"
+    if role == "secondary":
+        if _query_names(query, entry_name):
+            return 8.0, "anchor: selected entry role"
+        return 3.5, "anchor: secondary entry"
+    if role == "ambiguous":
+        if _query_names(query, entry_name):
+            return 8.0, "anchor: selected entry role"
+        return 5.0, "anchor: ambiguous entry"
+    return None
 
 
 def is_repository_overview_query(query: str) -> bool:
     """True when the question asks what a repository is for, not for a Repository type."""
     q = query or ""
     return bool(_OVERVIEW_SUBJECT.search(q) and _OVERVIEW_PURPOSE.search(q))
+
+
+def _is_model_definition_query(query: str) -> bool:
+    """A model or object question stays on the schema path, not symbol lookup."""
+    q = (query or "").lower()
+    mentions_model = bool(re.search(r"\b(?:model|models|object|objects)\b", q))
+    asks_where_defined = "defin" in q or "where is" in q
+    return mentions_model and asks_where_defined
 
 
 def is_schema_definition_query(query: str) -> bool:
@@ -301,6 +576,23 @@ def is_schema_definition_query(query: str) -> bool:
 
 def _basename(path: str) -> str:
     return (path or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+
+
+def _is_application_launcher_fallback(path: str) -> bool:
+    """Basename fallback for a real launcher, not a nested or library file.
+
+    ``src/main.tsx`` and ``src-tauri/src/main.rs`` still qualify.
+    ``examples/demo/main.tsx`` and ``src/lib.rs`` do not.
+    """
+    norm = (path or "").replace("\\", "/").lower()
+    base = _basename(norm)
+    if base not in _ENTRY_BASENAMES:
+        return False
+    if "/" not in norm:
+        return True
+    if norm.startswith("src/") and norm.count("/") == 1:
+        return True
+    return norm.endswith("src-tauri/src/main.rs")
 
 
 def _is_conventional_entry_path(path: str) -> bool:
@@ -319,6 +611,13 @@ def semantic_anchor_adjustment(
     file_path: str,
     symbol_name: Optional[str],
     base_score: float,
+    entry_role: Optional[str] = None,
+    entry_name: str = "",
+    direct_effect: bool = False,
+    indirect_effect: bool = False,
+    flow_subject: bool = False,
+    flow_continuation: bool = False,
+    symbol_kind: str = "",
 ) -> Tuple[float, List[str]]:
     """
     Score structural roles that keyword overlap misses.
@@ -333,30 +632,96 @@ def semantic_anchor_adjustment(
     path = file_path or ""
     symbol = symbol_name or ""
 
-    if is_entry_point_query(query) and _is_conventional_entry_path(path):
-        lowered = symbol.lower()
-        if not symbol:
+    intent = classify_structural_intent(query)
+    role = entry_role or ""
+    if intent == "application_entry":
+        structural = _structural_entry_bonus(query, entry_role, entry_name)
+        if structural is not None:
+            extra += structural[0]
+            reasons.append(structural[1])
+        elif _is_application_launcher_fallback(path):
+            lowered = symbol.lower()
+            if not symbol:
+                extra += 4.0
+                reasons.append("anchor: application entry file")
+            elif lowered == "main" or "main" in lowered or lowered in {"run", "startup"}:
+                extra += 5.0
+                reasons.append("anchor: entry symbol")
+            else:
+                extra += 1.0
+                reasons.append("anchor: symbol on entry file")
+    elif intent == "entry_effect":
+        # Direct effects answer the question. The launcher remains context.
+        if role == "effect" or direct_effect:
+            extra += 8.0
+            reasons.append("anchor: direct entry effect")
+        elif indirect_effect:
+            extra += 2.0
+            reasons.append("anchor: indirect entry effect")
+        elif role in {"root", "ambiguous", "secondary"}:
+            extra += 3.0
+            reasons.append("anchor: entry supporting file")
+        elif _is_conventional_entry_path(path):
+            lowered = symbol.lower()
+            if not symbol:
+                extra += 3.0
+                reasons.append("anchor: entry supporting file")
+            elif lowered == "main" or "main" in lowered or lowered in {"run", "startup"}:
+                extra += 4.0
+                reasons.append("anchor: entry symbol")
+            else:
+                extra += 1.0
+                reasons.append("anchor: symbol on entry file")
+    elif intent == "execution_flow":
+        if flow_subject:
+            extra += 6.0
+            reasons.append("anchor: flow subject")
+        elif flow_continuation:
             extra += 4.0
-            reasons.append("anchor: application entry file")
-        elif lowered == "main" or "main" in lowered or lowered in {"run", "startup"}:
-            extra += 5.0
-            reasons.append("anchor: entry symbol")
-        else:
-            extra += 1.0
-            reasons.append("anchor: symbol on entry file")
+            reasons.append("anchor: flow continuation")
+
+    if intent in {"symbol_definition", "schema"} and symbol:
+        subjects = definition_subjects(query) if intent == "symbol_definition" else subject_identifiers(query)
+        names, qualifiers = split_subject_qualifiers(subjects)
+        name_match = symbol_matches_subject(symbol, names) if names else False
+        qualified = name_match and path_has_qualifiers(path, qualifiers)
+        kind = (symbol_kind or "").lower()
+        focus = schema_focus(query) if intent == "schema" else None
+        if name_match and is_test_reference_path(path):
+            extra += 1.5
+            reasons.append("anchor: test reference")
+        elif qualified and intent == "symbol_definition" and kind in _SYMBOL_DEFINITION_KINDS:
+            extra += 8.0 if qualifiers else 6.0
+            reasons.append("anchor: qualified symbol" if qualifiers else "anchor: symbol definition")
+        elif name_match and intent == "symbol_definition" and kind in _SYMBOL_DEFINITION_KINDS:
+            extra += 2.0
+            reasons.append("anchor: same symbol, other location")
+        elif qualified and intent == "schema" and kind in _MODEL_DEFINITION_KINDS:
+            extra += 2.0 if focus == "migration" else 6.0
+            reasons.append("anchor: model definition")
+        elif name_match and intent == "schema" and kind in _MODEL_DEFINITION_KINDS and qualifiers:
+            extra += 2.0
+            reasons.append("anchor: same symbol, other location")
 
     if is_repository_overview_query(query) and not symbol:
         if _basename(path) in {"readme.md", "readme", "readme.markdown"}:
             extra += 6.0
             reasons.append("anchor: repository overview")
 
-    if (
-        base_score > 0
-        and is_schema_definition_query(query)
-        and path.lower().endswith(".sql")
-    ):
-        extra += 2.0
-        reasons.append("anchor: schema migration")
+    if path.lower().endswith(".sql"):
+        focus = schema_focus(query)
+        subjects = subject_identifiers(query)
+        related = (
+            base_score > 0
+            or path_has_qualifiers(path, subjects)
+            or path_mentions_name_tokens(path, subjects)
+        )
+        if related and focus == "migration":
+            extra += 8.0
+            reasons.append("anchor: schema migration")
+        elif related and focus in {"model", "both", "either"}:
+            extra += 2.0
+            reasons.append("anchor: schema migration")
 
     return extra, reasons
 
@@ -1024,6 +1389,37 @@ def hybrid_weights_for_query(query: str, keyword_hits: List[ScoredMemory]) -> di
     return {"keyword": 0.40, "semantic": 0.55, "freshness": 0.05}
 
 
+def _structural_rank_tier(query: str, meta: dict, reasons: List[str]) -> int:
+    """Keep launchers, direct effects, and flow steps in separate bands.
+
+    A higher keyword score cannot move an effect file ahead of a launcher
+    on an entry-location question, or a launcher ahead of its direct effect.
+    """
+    intent = classify_structural_intent(query)
+    role = (meta or {}).get("entry_role") or ""
+    found = set(reasons or [])
+    if intent == "application_entry":
+        if role in {"root", "ambiguous", "secondary"}:
+            return 2
+        if role == "effect":
+            return 1
+        return 0
+    if intent == "entry_effect":
+        # Only a direct effect is pinned above the launcher. Other files,
+        # including the launcher and a library crate, stay in one band so a
+        # real call target is not buried under the launcher.
+        if role == "effect" or "anchor: direct entry effect" in found:
+            return 2
+        return 0
+    if intent == "execution_flow":
+        if "anchor: flow subject" in found:
+            return 2
+        if "anchor: flow continuation" in found:
+            return 1
+        return 0
+    return 0
+
+
 def rank_index_candidates(
     query: str,
     candidates: List[ScoredMemory],
@@ -1040,7 +1436,8 @@ def rank_index_candidates(
         path = meta.get("file_path") or meta.get("source_ref") or ""
         generic = is_generic_symbol(sym, path)
         domain = domain_symbol_boost(intent.domain_terms, sym, path)
-        return (sm.score, domain, 0 if generic else 1)
+        tier = _structural_rank_tier(query, meta, sm.reasons)
+        return (tier, sm.score, domain, 0 if generic else 1)
 
     ranked = sorted(candidates, key=sort_key, reverse=True)
     return ranked
