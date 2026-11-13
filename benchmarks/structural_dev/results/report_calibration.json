@@ -1,0 +1,1225 @@
+{
+  "disclaimer": "Synthetic development benchmark. These numbers are not external generalization evidence and were not fitted to the frozen held-out set.",
+  "method": {
+    "search_limit": 20,
+    "file_cutoff": 5,
+    "confidence": "assess_evidence on the same hits, trust fixed at 0.9",
+    "ranking": "unique file paths from keyword search, independent of the confidence label",
+    "extractor_version": "7:83853d2d0a29fa80",
+    "database": "/tmp/overhaust-structural-dev.db"
+  },
+  "counts": {
+    "repositories": 9,
+    "queries": 28,
+    "languages": {
+      "dart": 2,
+      "go": 1,
+      "negative": 1,
+      "python": 2,
+      "rust": 2,
+      "typescript": 1
+    },
+    "intents": {
+      "application_entry": 8,
+      "entry_effect": 4,
+      "execution_flow": 2,
+      "overview": 2,
+      "schema": 3,
+      "symbol_definition": 5,
+      "general_retrieval": 2,
+      "negative_or_unrecognized": 2
+    }
+  },
+  "overall": {
+    "queries": 28,
+    "positive_queries": 25,
+    "negative_queries": 3,
+    "recall_at_1": 0.86,
+    "recall_at_3": 1.0,
+    "recall_at_5": 1.0,
+    "mrr": 0.98,
+    "wrong_top_rate": 0.04,
+    "high_confidence_misses": 0,
+    "confidence_accuracy": 1.0,
+    "negative_false_positive_rate": 0.0,
+    "intent_agreement": 0.9643
+  },
+  "by_language": {
+    "dart": {
+      "queries": 5,
+      "positive_queries": 5,
+      "negative_queries": 0,
+      "recall_at_1": 0.8,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "go": {
+      "queries": 2,
+      "positive_queries": 2,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "negative": {
+      "queries": 2,
+      "positive_queries": 0,
+      "negative_queries": 2,
+      "recall_at_1": null,
+      "recall_at_3": null,
+      "recall_at_5": null,
+      "mrr": null,
+      "wrong_top_rate": null,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.5
+    },
+    "python": {
+      "queries": 13,
+      "positive_queries": 13,
+      "negative_queries": 0,
+      "recall_at_1": 0.8077,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9615,
+      "wrong_top_rate": 0.0769,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "rust": {
+      "queries": 3,
+      "positive_queries": 2,
+      "negative_queries": 1,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "typescript": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    }
+  },
+  "by_intent": {
+    "application_entry": {
+      "queries": 8,
+      "positive_queries": 7,
+      "negative_queries": 1,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "entry_effect": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 0.875,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "execution_flow": {
+      "queries": 2,
+      "positive_queries": 2,
+      "negative_queries": 0,
+      "recall_at_1": 0.5,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "overview": {
+      "queries": 2,
+      "positive_queries": 2,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "schema": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "symbol_definition": {
+      "queries": 5,
+      "positive_queries": 5,
+      "negative_queries": 0,
+      "recall_at_1": 0.8,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "general_retrieval": {
+      "queries": 2,
+      "positive_queries": 2,
+      "negative_queries": 0,
+      "recall_at_1": 0.5,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.75,
+      "wrong_top_rate": 0.5,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "negative_or_unrecognized": {
+      "queries": 2,
+      "positive_queries": 0,
+      "negative_queries": 2,
+      "recall_at_1": null,
+      "recall_at_3": null,
+      "recall_at_5": null,
+      "mrr": null,
+      "wrong_top_rate": null,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.5
+    }
+  },
+  "by_repository": {
+    "cal_absent": {
+      "queries": 2,
+      "positive_queries": 0,
+      "negative_queries": 2,
+      "recall_at_1": null,
+      "recall_at_3": null,
+      "recall_at_5": null,
+      "mrr": null,
+      "wrong_top_rate": null,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.5
+    },
+    "cal_counter": {
+      "queries": 2,
+      "positive_queries": 2,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "cal_courier": {
+      "queries": 2,
+      "positive_queries": 2,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "cal_desk": {
+      "queries": 2,
+      "positive_queries": 2,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "cal_kiosk": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "cal_ledger": {
+      "queries": 10,
+      "positive_queries": 10,
+      "negative_queries": 0,
+      "recall_at_1": 0.8,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.95,
+      "wrong_top_rate": 0.1,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "cal_panel": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 0.6667,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "cal_shelf": {
+      "queries": 1,
+      "positive_queries": 0,
+      "negative_queries": 1,
+      "recall_at_1": null,
+      "recall_at_3": null,
+      "recall_at_5": null,
+      "mrr": null,
+      "wrong_top_rate": null,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "cal_tickets": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 0.8333,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    }
+  },
+  "failure_examples": [
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_persist",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "Which component persists the order?",
+      "essential": [
+        "ledger/store.py"
+      ],
+      "returned": [
+        "ledger/order_service.py",
+        "ledger/store.py",
+        "ledger/cli.py"
+      ],
+      "confidence": "high",
+      "expected_confidence": "high",
+      "evidence_note": "",
+      "recall_at_5": 1.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    }
+  ],
+  "cases": [
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_launch",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Which file launches the program?",
+      "essential": [
+        "ledger/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "ledger/cli.py",
+        "ledger/order_service.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_begin",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does execution begin?",
+      "essential": [
+        "ledger/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "ledger/cli.py",
+        "ledger/order_service.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_change",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "If the startup file changes, what else must change?",
+      "essential": [
+        "ledger/order_service.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "ledger/order_service.py",
+        "ledger/cli.py",
+        "ledger/store.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_main",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is main defined?",
+      "essential": [
+        "ledger/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "ledger/cli.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_after",
+      "intent": "execution_flow",
+      "predicted_intent": "execution_flow",
+      "query": "What happens after an order is submitted?",
+      "essential": [
+        "ledger/order_service.py",
+        "ledger/store.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "ledger/order_service.py",
+        "ledger/store.py",
+        "ledger/cli.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_trace",
+      "intent": "execution_flow",
+      "predicted_intent": "execution_flow",
+      "query": "Trace the call flow from submit_order into storage.",
+      "essential": [
+        "ledger/order_service.py",
+        "ledger/store.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "ledger/order_service.py",
+        "ledger/store.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_persist",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "Which component persists the order?",
+      "essential": [
+        "ledger/store.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "ledger/order_service.py",
+        "ledger/store.py",
+        "ledger/cli.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 0.5,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_schema",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the invoices database schema defined?",
+      "essential": [
+        "migrations/0002_invoices.sql"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "migrations/0002_invoices.sql",
+        "ledger/models.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_model",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the Invoice model defined?",
+      "essential": [
+        "ledger/models.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "ledger/models.py",
+        "migrations/0002_invoices.sql"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_ledger",
+      "language": "python",
+      "case": "cal_ledger_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do for the ledger?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md",
+        "ledger/order_service.py",
+        "ledger/cli.py",
+        "ledger/store.py",
+        "ledger/models.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_tickets",
+      "language": "python",
+      "case": "cal_ticket_both",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is TicketRecord declared?",
+      "essential": [
+        "billing/record.py",
+        "support/record.py"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "support/record.py",
+        "billing/record.py",
+        "tests/test_record.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 more than one definition matches the requested symbol.",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_tickets",
+      "language": "python",
+      "case": "cal_ticket_billing",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is the billing TicketRecord definition?",
+      "essential": [
+        "billing/record.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "billing/record.py",
+        "support/record.py",
+        "tests/test_record.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_tickets",
+      "language": "python",
+      "case": "cal_ticket_support",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the support TicketRecord model defined?",
+      "essential": [
+        "support/record.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "support/record.py",
+        "billing/record.py",
+        "tests/test_record.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_panel",
+      "language": "dart",
+      "case": "cal_panel_begin",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does execution begin for the panel application?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/main.dart",
+        "lib/right.dart",
+        "lib/left.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_panel",
+      "language": "dart",
+      "case": "cal_panel_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point import when Panel is declared twice?",
+      "essential": [
+        "lib/left.dart",
+        "lib/right.dart"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "lib/right.dart",
+        "lib/left.dart",
+        "lib/main.dart"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 more than one file declares the same entry effect.",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_panel",
+      "language": "dart",
+      "case": "cal_panel_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is Panel defined?",
+      "essential": [
+        "lib/left.dart",
+        "lib/right.dart"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "lib/right.dart",
+        "lib/left.dart"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 more than one definition matches the requested symbol.",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_counter",
+      "language": "dart",
+      "case": "cal_counter_launch",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Which file launches the counter program?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/main.dart",
+        "lib/app.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_counter",
+      "language": "dart",
+      "case": "cal_counter_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the counter entry point call?",
+      "essential": [
+        "lib/app.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/app.dart",
+        "lib/main.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_courier",
+      "language": "go",
+      "case": "cal_courier_begin",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does execution begin in the courier module?",
+      "essential": [
+        "main.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "main.go",
+        "prepare.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_courier",
+      "language": "go",
+      "case": "cal_courier_change",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "If the startup file changes, what else must change for the courier?",
+      "essential": [
+        "prepare.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "prepare.go",
+        "main.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_desk",
+      "language": "rust",
+      "case": "cal_desk_launch",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Which file launches the desk binary?",
+      "essential": [
+        "src/main.rs"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/main.rs"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_desk",
+      "language": "rust",
+      "case": "cal_desk_main",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is main defined in the desk binary?",
+      "essential": [
+        "src/main.rs"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/main.rs"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_shelf",
+      "language": "rust",
+      "case": "cal_shelf_begin",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does execution begin in this library crate?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_kiosk",
+      "language": "typescript",
+      "case": "cal_kiosk_begin",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does execution begin for the kiosk package?",
+      "essential": [
+        "src/cli.ts"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/cli.ts"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_kiosk",
+      "language": "typescript",
+      "case": "cal_kiosk_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does describe explain the kiosk command?",
+      "essential": [
+        "src/help.ts"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/help.ts"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_kiosk",
+      "language": "typescript",
+      "case": "cal_kiosk_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do for the kiosk?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_absent",
+      "language": "negative",
+      "case": "cal_absent_key",
+      "intent": "negative_or_unrecognized",
+      "predicted_intent": "negative_or_unrecognized",
+      "query": "Where is the private key for the workshop?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "cal_absent",
+      "language": "negative",
+      "case": "cal_absent_weather",
+      "intent": "negative_or_unrecognized",
+      "predicted_intent": "general_retrieval",
+      "query": "What is the weather outside the workshop?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    }
+  ]
+}

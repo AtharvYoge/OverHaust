@@ -1,0 +1,4309 @@
+{
+  "disclaimer": "Synthetic development benchmark. These numbers are not external generalization evidence and were not fitted to the frozen held-out set.",
+  "method": {
+    "search_limit": 20,
+    "file_cutoff": 5,
+    "confidence": "assess_evidence on the same hits, trust fixed at 0.9",
+    "ranking": "unique file paths from keyword search, independent of the confidence label",
+    "extractor_version": "6:4eefaaa35f356f25",
+    "database": "/tmp/overhaust-structural-dev.db"
+  },
+  "counts": {
+    "repositories": 30,
+    "queries": 117,
+    "languages": {
+      "compatibility": 1,
+      "dart": 5,
+      "go": 5,
+      "negative": 5,
+      "python": 7,
+      "rust": 3,
+      "typescript": 4
+    },
+    "intents": {
+      "application_entry": 36,
+      "entry_effect": 15,
+      "execution_flow": 5,
+      "overview": 19,
+      "schema": 6,
+      "symbol_definition": 23,
+      "general_retrieval": 7,
+      "negative_or_unrecognized": 6
+    }
+  },
+  "overall": {
+    "queries": 117,
+    "positive_queries": 98,
+    "negative_queries": 19,
+    "recall_at_1": 0.8503,
+    "recall_at_3": 0.949,
+    "recall_at_5": 0.949,
+    "mrr": 0.9269,
+    "wrong_top_rate": 0.0918,
+    "high_confidence_misses": 0,
+    "confidence_accuracy": 0.8205,
+    "negative_false_positive_rate": 0.0,
+    "intent_agreement": 0.9231
+  },
+  "by_language": {
+    "compatibility": {
+      "queries": 1,
+      "positive_queries": 1,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "dart": {
+      "queries": 19,
+      "positive_queries": 18,
+      "negative_queries": 1,
+      "recall_at_1": 0.8056,
+      "recall_at_3": 0.9444,
+      "recall_at_5": 0.9444,
+      "mrr": 0.8796,
+      "wrong_top_rate": 0.1667,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8947,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.8947
+    },
+    "go": {
+      "queries": 21,
+      "positive_queries": 17,
+      "negative_queries": 4,
+      "recall_at_1": 0.7941,
+      "recall_at_3": 0.8824,
+      "recall_at_5": 0.8824,
+      "mrr": 0.8824,
+      "wrong_top_rate": 0.1176,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8571,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.9048
+    },
+    "negative": {
+      "queries": 20,
+      "positive_queries": 10,
+      "negative_queries": 10,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.95,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.95
+    },
+    "python": {
+      "queries": 31,
+      "positive_queries": 28,
+      "negative_queries": 3,
+      "recall_at_1": 0.8214,
+      "recall_at_3": 0.9643,
+      "recall_at_5": 0.9643,
+      "mrr": 0.9464,
+      "wrong_top_rate": 0.0714,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.7419,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.9355
+    },
+    "rust": {
+      "queries": 11,
+      "positive_queries": 10,
+      "negative_queries": 1,
+      "recall_at_1": 0.9333,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8182,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.9091
+    },
+    "typescript": {
+      "queries": 14,
+      "positive_queries": 14,
+      "negative_queries": 0,
+      "recall_at_1": 0.8571,
+      "recall_at_3": 0.9286,
+      "recall_at_5": 0.9286,
+      "mrr": 0.8929,
+      "wrong_top_rate": 0.1429,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.6429,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 0.9286
+    }
+  },
+  "by_intent": {
+    "application_entry": {
+      "queries": 36,
+      "positive_queries": 29,
+      "negative_queries": 7,
+      "recall_at_1": 0.8218,
+      "recall_at_3": 0.9655,
+      "recall_at_5": 0.9655,
+      "mrr": 0.931,
+      "wrong_top_rate": 0.1034,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.9167,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.9444
+    },
+    "entry_effect": {
+      "queries": 15,
+      "positive_queries": 12,
+      "negative_queries": 3,
+      "recall_at_1": 0.625,
+      "recall_at_3": 0.75,
+      "recall_at_5": 0.75,
+      "mrr": 0.6944,
+      "wrong_top_rate": 0.3333,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.7333,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.9333
+    },
+    "execution_flow": {
+      "queries": 5,
+      "positive_queries": 5,
+      "negative_queries": 0,
+      "recall_at_1": 0.5,
+      "recall_at_3": 0.8,
+      "recall_at_5": 0.8,
+      "mrr": 0.8,
+      "wrong_top_rate": 0.2,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "overview": {
+      "queries": 19,
+      "positive_queries": 19,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "schema": {
+      "queries": 6,
+      "positive_queries": 4,
+      "negative_queries": 2,
+      "recall_at_1": 0.75,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.875,
+      "wrong_top_rate": 0.25,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8333,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "symbol_definition": {
+      "queries": 23,
+      "positive_queries": 22,
+      "negative_queries": 1,
+      "recall_at_1": 0.9545,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.7826,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.9565
+    },
+    "general_retrieval": {
+      "queries": 7,
+      "positive_queries": 7,
+      "negative_queries": 0,
+      "recall_at_1": 0.9286,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "negative_or_unrecognized": {
+      "queries": 6,
+      "positive_queries": 0,
+      "negative_queries": 6,
+      "recall_at_1": null,
+      "recall_at_3": null,
+      "recall_at_5": null,
+      "mrr": null,
+      "wrong_top_rate": null,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.1667
+    }
+  },
+  "by_repository": {
+    "compat_stale_index": {
+      "queries": 1,
+      "positive_queries": 1,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "dart_duplicate_widget": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 0.5,
+      "recall_at_3": 0.6667,
+      "recall_at_5": 0.6667,
+      "mrr": 0.6667,
+      "wrong_top_rate": 0.3333,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "dart_flavors": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 0.75,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.8333,
+      "wrong_top_rate": 0.25,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "dart_flutter": {
+      "queries": 5,
+      "positive_queries": 5,
+      "negative_queries": 0,
+      "recall_at_1": 0.8,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9,
+      "wrong_top_rate": 0.2,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 0.8
+    },
+    "dart_multi_widget": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "dart_unrelated_entry": {
+      "queries": 4,
+      "positive_queries": 3,
+      "negative_queries": 1,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.75,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.75
+    },
+    "go_cross_package": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 0.625,
+      "recall_at_3": 0.75,
+      "recall_at_5": 0.75,
+      "mrr": 0.75,
+      "wrong_top_rate": 0.25,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.75,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "go_library": {
+      "queries": 4,
+      "positive_queries": 2,
+      "negative_queries": 2,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.75
+    },
+    "go_multi_cmd": {
+      "queries": 4,
+      "positive_queries": 3,
+      "negative_queries": 1,
+      "recall_at_1": 0.8333,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "go_similar_funcs": {
+      "queries": 4,
+      "positive_queries": 3,
+      "negative_queries": 1,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.75,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "go_single": {
+      "queries": 5,
+      "positive_queries": 5,
+      "negative_queries": 0,
+      "recall_at_1": 0.7,
+      "recall_at_3": 0.8,
+      "recall_at_5": 0.8,
+      "mrr": 0.8,
+      "wrong_top_rate": 0.2,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 0.8
+    },
+    "neg_library_only": {
+      "queries": 4,
+      "positive_queries": 3,
+      "negative_queries": 1,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.75,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "neg_malformed": {
+      "queries": 4,
+      "positive_queries": 1,
+      "negative_queries": 3,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "neg_misleading_names": {
+      "queries": 4,
+      "positive_queries": 2,
+      "negative_queries": 2,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.75
+    },
+    "neg_no_executable": {
+      "queries": 4,
+      "positive_queries": 1,
+      "negative_queries": 3,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "neg_test_reference": {
+      "queries": 4,
+      "positive_queries": 3,
+      "negative_queries": 1,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "py_cli_effects": {
+      "queries": 7,
+      "positive_queries": 7,
+      "negative_queries": 0,
+      "recall_at_1": 0.7857,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9286,
+      "wrong_top_rate": 0.1429,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8571,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "py_definitions": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 0.75,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "py_misleading_main": {
+      "queries": 3,
+      "positive_queries": 2,
+      "negative_queries": 1,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 1.0
+    },
+    "py_multi_package": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 0.75,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.75,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "py_multi_script": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 0.875,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.75,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "py_package_main": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "py_single_script": {
+      "queries": 5,
+      "positive_queries": 3,
+      "negative_queries": 2,
+      "recall_at_1": 0.6667,
+      "recall_at_3": 0.6667,
+      "recall_at_5": 0.6667,
+      "mrr": 0.6667,
+      "wrong_top_rate": 0.3333,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.8,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.6
+    },
+    "rust_bin_lib": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.5,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "rust_multi_bin": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 0.7778,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "rust_workspace": {
+      "queries": 4,
+      "positive_queries": 3,
+      "negative_queries": 1,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": 0.0,
+      "intent_agreement": 0.75
+    },
+    "ts_exports_main": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 1.0,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "ts_html_entry": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 0.75,
+      "recall_at_3": 0.75,
+      "recall_at_5": 0.75,
+      "mrr": 0.75,
+      "wrong_top_rate": 0.25,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.75,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "ts_nested_main": {
+      "queries": 3,
+      "positive_queries": 3,
+      "negative_queries": 0,
+      "recall_at_1": 0.6667,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.8333,
+      "wrong_top_rate": 0.3333,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.3333,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 1.0
+    },
+    "ts_package_bin": {
+      "queries": 4,
+      "positive_queries": 4,
+      "negative_queries": 0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 1.0,
+      "wrong_top_rate": 0.0,
+      "high_confidence_misses": 0,
+      "confidence_accuracy": 0.5,
+      "negative_false_positive_rate": null,
+      "intent_agreement": 0.75
+    }
+  },
+  "failure_examples": [
+    {
+      "repo": "py_single_script",
+      "language": "python",
+      "case": "py_single_paraphrase",
+      "intent": "application_entry",
+      "predicted_intent": "general_retrieval",
+      "query": "Which file launches the program?",
+      "essential": [
+        "app/cli.py"
+      ],
+      "returned": [],
+      "confidence": "insufficient",
+      "expected_confidence": "high",
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall_at_5": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_schema",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the orders database schema defined?",
+      "essential": [
+        "migrations/0001_orders.sql"
+      ],
+      "returned": [
+        "shop/models.py",
+        "migrations/0001_orders.sql",
+        "tests/test_order.py",
+        "shop/service.py",
+        "shop/cli.py"
+      ],
+      "confidence": "high",
+      "expected_confidence": "high",
+      "evidence_note": "",
+      "recall_at_5": 1.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flutter",
+      "language": "dart",
+      "case": "dart_app_paraphrase",
+      "intent": "application_entry",
+      "predicted_intent": "general_retrieval",
+      "query": "What runs when a user opens the app?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "returned": [
+        "lib/app.dart",
+        "lib/main.dart"
+      ],
+      "confidence": "low",
+      "expected_confidence": "high",
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall_at_5": 1.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flavors",
+      "language": "dart",
+      "case": "dart_fl_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does changing the application entry point affect in the default flavor?",
+      "essential": [
+        "lib/app.dart"
+      ],
+      "returned": [
+        "lib/counter.dart",
+        "lib/kitchen.dart",
+        "lib/app.dart",
+        "lib/main.dart",
+        "lib/main_counter.dart"
+      ],
+      "confidence": "high",
+      "expected_confidence": "high",
+      "evidence_note": "",
+      "recall_at_5": 1.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_duplicate_widget",
+      "language": "dart",
+      "case": "dart_dup_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point import when two widgets share a name?",
+      "essential": [
+        "lib/left.dart",
+        "lib/right.dart"
+      ],
+      "returned": [
+        "lib/main.dart"
+      ],
+      "confidence": "low",
+      "expected_confidence": "low",
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a direct effect of the application entry.",
+      "recall_at_5": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_single",
+      "language": "go",
+      "case": "go_one_paraphrase",
+      "intent": "entry_effect",
+      "predicted_intent": "general_retrieval",
+      "query": "If the startup file changes, which helper must change with it?",
+      "essential": [
+        "boot.go"
+      ],
+      "returned": [],
+      "confidence": "insufficient",
+      "expected_confidence": "high",
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall_at_5": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_cross_package",
+      "language": "go",
+      "case": "go_x_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point call across packages?",
+      "essential": [
+        "internal/store/save.go"
+      ],
+      "returned": [
+        "main.go"
+      ],
+      "confidence": "low",
+      "expected_confidence": "high",
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a direct effect of the application entry.",
+      "recall_at_5": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_html_entry",
+      "language": "typescript",
+      "case": "ts_html_flow",
+      "intent": "execution_flow",
+      "predicted_intent": "execution_flow",
+      "query": "Trace the execution flow from the page script.",
+      "essential": [
+        "src/boot.tsx"
+      ],
+      "returned": [],
+      "confidence": "insufficient",
+      "expected_confidence": "high",
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall_at_5": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_nested_main",
+      "language": "typescript",
+      "case": "ts_nest_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the application's entry point rather than the demo?",
+      "essential": [
+        "src/main.tsx"
+      ],
+      "returned": [
+        "examples/demo/main.tsx",
+        "src/main.tsx"
+      ],
+      "confidence": "low",
+      "expected_confidence": "high",
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a declared application entry point.",
+      "recall_at_5": 1.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_script",
+      "language": "python",
+      "case": "py_multi_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does billing prepare a ticket?",
+      "essential": [
+        "billing/cli.py"
+      ],
+      "returned": [
+        "billing/cli.py",
+        "billing/__init__.py"
+      ],
+      "confidence": "low",
+      "expected_confidence": "high",
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall_at_5": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_package",
+      "language": "python",
+      "case": "py_pkgs_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What is imported by the entry of each package?",
+      "essential": [
+        "billing/job.py",
+        "kitchen/job.py"
+      ],
+      "returned": [
+        "kitchen/job.py",
+        "billing/job.py",
+        "kitchen/__main__.py",
+        "billing/__main__.py"
+      ],
+      "confidence": "high",
+      "expected_confidence": "low",
+      "evidence_note": "",
+      "recall_at_5": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does save persist a row?",
+      "essential": [
+        "shop/store.py"
+      ],
+      "returned": [
+        "shop/store.py",
+        "shop/service.py"
+      ],
+      "confidence": "low",
+      "expected_confidence": "high",
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall_at_5": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "negative_fp": false
+    }
+  ],
+  "cases": [
+    {
+      "repo": "py_single_script",
+      "language": "python",
+      "case": "py_single_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the application start?",
+      "essential": [
+        "app/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "app/cli.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_single_script",
+      "language": "python",
+      "case": "py_single_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point call once the console script is running?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [
+        "app/cli.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a direct effect of the application entry.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_single_script",
+      "language": "python",
+      "case": "py_single_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_single_script",
+      "language": "python",
+      "case": "py_single_negative",
+      "intent": "negative_or_unrecognized",
+      "predicted_intent": "general_retrieval",
+      "query": "Where is the weather data?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_single_script",
+      "language": "python",
+      "case": "py_single_paraphrase",
+      "intent": "application_entry",
+      "predicted_intent": "general_retrieval",
+      "query": "Which file launches the program?",
+      "essential": [
+        "app/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {
+        "1": 0.0,
+        "3": 0.0,
+        "5": 0.0
+      },
+      "mrr": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_script",
+      "language": "python",
+      "case": "py_multi_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the entry point when several console scripts exist?",
+      "essential": [
+        "billing/cli.py",
+        "kitchen/cli.py"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "kitchen/cli.py",
+        "billing/cli.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 more than one application entry point was found.",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_script",
+      "language": "python",
+      "case": "py_multi_named",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the billing entry point?",
+      "essential": [
+        "billing/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "billing/cli.py",
+        "kitchen/cli.py",
+        "billing/__init__.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_script",
+      "language": "python",
+      "case": "py_multi_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What is this project about?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_script",
+      "language": "python",
+      "case": "py_multi_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does billing prepare a ticket?",
+      "essential": [
+        "billing/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "billing/cli.py",
+        "billing/__init__.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_package_main",
+      "language": "python",
+      "case": "py_pkg_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "What is the main entry for the desk package?",
+      "essential": [
+        "desk/__main__.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "desk/__main__.py",
+        "desk/worker.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_package_main",
+      "language": "python",
+      "case": "py_pkg_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does changing the application entry point affect?",
+      "essential": [
+        "desk/worker.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "desk/worker.py",
+        "desk/__main__.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_package_main",
+      "language": "python",
+      "case": "py_pkg_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is run defined?",
+      "essential": [
+        "desk/worker.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "desk/worker.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_package_main",
+      "language": "python",
+      "case": "py_pkg_flow",
+      "intent": "execution_flow",
+      "predicted_intent": "execution_flow",
+      "query": "Trace the execution flow from the worker.",
+      "essential": [
+        "desk/worker.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "desk/worker.py",
+        "desk/__main__.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_package",
+      "language": "python",
+      "case": "py_pkgs_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the app start if more than one package can be launched?",
+      "essential": [
+        "billing/__main__.py",
+        "kitchen/__main__.py"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "kitchen/__main__.py",
+        "billing/__main__.py",
+        "kitchen/job.py",
+        "billing/job.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 more than one application entry point was found.",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_package",
+      "language": "python",
+      "case": "py_pkgs_named",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the kitchen entry point?",
+      "essential": [
+        "kitchen/__main__.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "kitchen/__main__.py",
+        "billing/__main__.py",
+        "kitchen/job.py",
+        "billing/job.py",
+        "kitchen/__init__.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_package",
+      "language": "python",
+      "case": "py_pkgs_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What is imported by the entry of each package?",
+      "essential": [
+        "billing/job.py",
+        "kitchen/job.py"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "kitchen/job.py",
+        "billing/job.py",
+        "kitchen/__main__.py",
+        "billing/__main__.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_multi_package",
+      "language": "python",
+      "case": "py_pkgs_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "Explain the purpose of this codebase.",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the application's entry point for the shop command?",
+      "essential": [
+        "shop/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "shop/cli.py",
+        "shop/service.py",
+        "shop/usage.py",
+        "shop/store.py",
+        "shop/models.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_direct",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point invoke before anything is stored?",
+      "essential": [
+        "shop/service.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "shop/service.py",
+        "shop/cli.py",
+        "shop/store.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_flow",
+      "intent": "execution_flow",
+      "predicted_intent": "execution_flow",
+      "query": "How does place_order flow into storage?",
+      "essential": [
+        "shop/service.py",
+        "shop/store.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "shop/service.py",
+        "shop/cli.py",
+        "shop/store.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does save persist a row?",
+      "essential": [
+        "shop/store.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "shop/store.py",
+        "shop/service.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_schema",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the orders database schema defined?",
+      "essential": [
+        "migrations/0001_orders.sql"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "shop/models.py",
+        "migrations/0001_orders.sql",
+        "tests/test_order.py",
+        "shop/service.py",
+        "shop/cli.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 0.5,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is OrderRecord defined?",
+      "essential": [
+        "shop/models.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "shop/models.py",
+        "tests/test_order.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_cli_effects",
+      "language": "python",
+      "case": "py_fx_model",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the OrderRecord model defined?",
+      "essential": [
+        "shop/models.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "shop/models.py",
+        "tests/test_order.py",
+        "shop/usage.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_misleading_main",
+      "language": "python",
+      "case": "py_mis_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Which file is the application entry point?",
+      "essential": [
+        "app/cli.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "app/cli.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_misleading_main",
+      "language": "python",
+      "case": "py_mis_negative",
+      "intent": "negative_or_unrecognized",
+      "predicted_intent": "negative_or_unrecognized",
+      "query": "Where is the demo's secret key?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [
+        "examples/demo/main.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 the question does not identify a structure in this repository.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_misleading_main",
+      "language": "python",
+      "case": "py_mis_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repo do besides the nested demo?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md",
+        "examples/demo/main.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_definitions",
+      "language": "python",
+      "case": "py_def_ambiguous",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is OrderRecord declared?",
+      "essential": [
+        "catalog/sales/order.py",
+        "catalog/warehouse/order.py"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "catalog/sales/order.py",
+        "catalog/warehouse/order.py",
+        "tests/test_order.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_definitions",
+      "language": "python",
+      "case": "py_def_sales",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is the sales OrderRecord definition?",
+      "essential": [
+        "catalog/sales/order.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "catalog/sales/order.py",
+        "catalog/warehouse/order.py",
+        "tests/test_order.py",
+        "catalog/usage.py",
+        "catalog/sales/__init__.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a matching definition.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_definitions",
+      "language": "python",
+      "case": "py_def_model",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the warehouse OrderRecord model defined?",
+      "essential": [
+        "catalog/warehouse/order.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "catalog/warehouse/order.py",
+        "catalog/sales/order.py",
+        "tests/test_order.py",
+        "catalog/warehouse/__init__.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a model definition was not found.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "py_definitions",
+      "language": "python",
+      "case": "py_def_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How is a catalog order represented?",
+      "essential": [
+        "catalog/sales/order.py",
+        "catalog/warehouse/order.py"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "catalog/sales/order.py",
+        "catalog/warehouse/order.py",
+        "catalog/usage.py",
+        "tests/test_order.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flutter",
+      "language": "dart",
+      "case": "dart_app_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the application start in the Flutter tree?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/main.dart",
+        "lib/app.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flutter",
+      "language": "dart",
+      "case": "dart_app_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point call when the window opens?",
+      "essential": [
+        "lib/app.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/app.dart",
+        "lib/main.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flutter",
+      "language": "dart",
+      "case": "dart_app_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is WaiterApp defined?",
+      "essential": [
+        "lib/app.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/app.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flutter",
+      "language": "dart",
+      "case": "dart_app_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do for the dining room?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flutter",
+      "language": "dart",
+      "case": "dart_app_paraphrase",
+      "intent": "application_entry",
+      "predicted_intent": "general_retrieval",
+      "query": "What runs when a user opens the app?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/app.dart",
+        "lib/main.dart"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {
+        "1": 0.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 0.5,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flavors",
+      "language": "dart",
+      "case": "dart_fl_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the application's entry point among the flavors?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/main.dart",
+        "lib/main_counter.dart",
+        "lib/main_kitchen.dart",
+        "lib/counter.dart",
+        "lib/kitchen.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flavors",
+      "language": "dart",
+      "case": "dart_fl_named",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the kitchen flavor's entry point?",
+      "essential": [
+        "lib/main_kitchen.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/main_kitchen.dart",
+        "lib/main.dart",
+        "lib/main_counter.dart",
+        "lib/kitchen.dart",
+        "lib/counter.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flavors",
+      "language": "dart",
+      "case": "dart_fl_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does changing the application entry point affect in the default flavor?",
+      "essential": [
+        "lib/app.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/counter.dart",
+        "lib/kitchen.dart",
+        "lib/app.dart",
+        "lib/main.dart",
+        "lib/main_counter.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 0.3333333333333333,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_flavors",
+      "language": "dart",
+      "case": "dart_fl_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What is this project about across its launch flavors?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_multi_widget",
+      "language": "dart",
+      "case": "dart_mw_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the main entry rather than the preview harness?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/main.dart",
+        "lib/app.dart",
+        "lib/preview.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_multi_widget",
+      "language": "dart",
+      "case": "dart_mw_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "Which widget is invoked by the entry in lib/main.dart?",
+      "essential": [
+        "lib/app.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/app.dart",
+        "lib/main.dart",
+        "lib/preview.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_multi_widget",
+      "language": "dart",
+      "case": "dart_mw_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is PreviewCard declared?",
+      "essential": [
+        "lib/preview.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/preview.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_duplicate_widget",
+      "language": "dart",
+      "case": "dart_dup_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the app start when the widget name is duplicated?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/main.dart",
+        "lib/right.dart",
+        "lib/left.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_duplicate_widget",
+      "language": "dart",
+      "case": "dart_dup_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point import when two widgets share a name?",
+      "essential": [
+        "lib/left.dart",
+        "lib/right.dart"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "lib/main.dart"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a direct effect of the application entry.",
+      "recall": {
+        "1": 0.0,
+        "3": 0.0,
+        "5": 0.0
+      },
+      "mrr": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_duplicate_widget",
+      "language": "dart",
+      "case": "dart_dup_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is WaiterApp defined if two files declare it?",
+      "essential": [
+        "lib/left.dart",
+        "lib/right.dart"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "lib/right.dart",
+        "lib/left.dart"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a matching definition.",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_unrelated_entry",
+      "language": "dart",
+      "case": "dart_un_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the entry point, ignoring the screen named entry?",
+      "essential": [
+        "lib/main.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/main.dart",
+        "lib/shell.dart",
+        "lib/entry.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_unrelated_entry",
+      "language": "dart",
+      "case": "dart_un_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point call from the shell launch?",
+      "essential": [
+        "lib/shell.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/shell.dart",
+        "lib/main.dart"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_unrelated_entry",
+      "language": "dart",
+      "case": "dart_un_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Show me the declaration of EntryScreen.",
+      "essential": [
+        "lib/entry.dart"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "lib/entry.dart"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a matching definition.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "dart_unrelated_entry",
+      "language": "dart",
+      "case": "dart_un_negative",
+      "intent": "negative_or_unrecognized",
+      "predicted_intent": "general_retrieval",
+      "query": "Where is the data for this screen?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [
+        "lib/entry.dart"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_single",
+      "language": "go",
+      "case": "go_one_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the application start in the Go module?",
+      "essential": [
+        "main.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "main.go",
+        "boot.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_single",
+      "language": "go",
+      "case": "go_one_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point call inside package main?",
+      "essential": [
+        "boot.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "boot.go",
+        "main.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_single",
+      "language": "go",
+      "case": "go_one_flow",
+      "intent": "execution_flow",
+      "predicted_intent": "execution_flow",
+      "query": "Trace the call flow from main into boot.",
+      "essential": [
+        "main.go",
+        "boot.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "boot.go",
+        "main.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_single",
+      "language": "go",
+      "case": "go_one_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do as a single executable?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_single",
+      "language": "go",
+      "case": "go_one_paraphrase",
+      "intent": "entry_effect",
+      "predicted_intent": "general_retrieval",
+      "query": "If the startup file changes, which helper must change with it?",
+      "essential": [
+        "boot.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {
+        "1": 0.0,
+        "3": 0.0,
+        "5": 0.0
+      },
+      "mrr": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_multi_cmd",
+      "language": "go",
+      "case": "go_cmd_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the entry point among the cmd programs?",
+      "essential": [
+        "cmd/billing/main.go",
+        "cmd/kitchen/main.go"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "cmd/kitchen/main.go",
+        "cmd/billing/main.go"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 more than one application entry point was found.",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_multi_cmd",
+      "language": "go",
+      "case": "go_cmd_named",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the billing command's entry point?",
+      "essential": [
+        "cmd/billing/main.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "cmd/billing/main.go",
+        "cmd/kitchen/main.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_multi_cmd",
+      "language": "go",
+      "case": "go_cmd_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What is this codebase about if it ships two commands?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_multi_cmd",
+      "language": "go",
+      "case": "go_cmd_negative",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the wallet schema defined?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_library",
+      "language": "go",
+      "case": "go_lib_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the application's entry point in this library?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_library",
+      "language": "go",
+      "case": "go_lib_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is Post defined?",
+      "essential": [
+        "post.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "post.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_library",
+      "language": "go",
+      "case": "go_lib_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do without a main package?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_library",
+      "language": "go",
+      "case": "go_lib_negative",
+      "intent": "negative_or_unrecognized",
+      "predicted_intent": "general_retrieval",
+      "query": "Which file starts the server?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_similar_funcs",
+      "language": "go",
+      "case": "go_sim_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is FormatJSON defined?",
+      "essential": [
+        "format_json.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "format_json.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_similar_funcs",
+      "language": "go",
+      "case": "go_sim_other",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is FormatText declared?",
+      "essential": [
+        "format_text.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "format_text.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_similar_funcs",
+      "language": "go",
+      "case": "go_sim_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the application start if every file is a library?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_similar_funcs",
+      "language": "go",
+      "case": "go_sim_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does FormatJSON encode a value?",
+      "essential": [
+        "format_json.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "format_json.go"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_cross_package",
+      "language": "go",
+      "case": "go_x_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the main entry of the shop module?",
+      "essential": [
+        "main.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "main.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_cross_package",
+      "language": "go",
+      "case": "go_x_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point call across packages?",
+      "essential": [
+        "internal/store/save.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "main.go"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a direct effect of the application entry.",
+      "recall": {
+        "1": 0.0,
+        "3": 0.0,
+        "5": 0.0
+      },
+      "mrr": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_cross_package",
+      "language": "go",
+      "case": "go_x_flow",
+      "intent": "execution_flow",
+      "predicted_intent": "execution_flow",
+      "query": "Trace the execution flow from main to Save.",
+      "essential": [
+        "main.go",
+        "internal/store/save.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "internal/store/save.go",
+        "main.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 0.5,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "go_cross_package",
+      "language": "go",
+      "case": "go_x_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is Save defined?",
+      "essential": [
+        "internal/store/save.go"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "internal/store/save.go"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_bin_lib",
+      "language": "rust",
+      "case": "rs_bin_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the application start in the Rust crate?",
+      "essential": [
+        "src/main.rs"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/main.rs"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_bin_lib",
+      "language": "rust",
+      "case": "rs_bin_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point call in the library crate?",
+      "essential": [
+        "src/lib.rs"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/lib.rs",
+        "src/main.rs"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a direct effect of the application entry.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_bin_lib",
+      "language": "rust",
+      "case": "rs_bin_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is run defined in the library?",
+      "essential": [
+        "src/lib.rs"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/lib.rs"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a matching definition.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_bin_lib",
+      "language": "rust",
+      "case": "rs_bin_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do as a binary plus library?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_multi_bin",
+      "language": "rust",
+      "case": "rs_bins_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the entry point when the crate has extra binaries?",
+      "essential": [
+        "src/main.rs",
+        "src/bin/billing.rs",
+        "src/bin/kitchen.rs"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "src/main.rs",
+        "src/bin/kitchen.rs",
+        "src/bin/billing.rs"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 more than one application entry point was found.",
+      "recall": {
+        "1": 0.3333333333333333,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_multi_bin",
+      "language": "rust",
+      "case": "rs_bins_named",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the billing binary's entry point?",
+      "essential": [
+        "src/bin/billing.rs"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/bin/billing.rs",
+        "src/main.rs",
+        "src/bin/kitchen.rs"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_multi_bin",
+      "language": "rust",
+      "case": "rs_bins_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What is this project about with three binaries?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_workspace",
+      "language": "rust",
+      "case": "rs_ws_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the app start inside the workspace?",
+      "essential": [
+        "crates/desk/src/main.rs"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "crates/desk/src/main.rs"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_workspace",
+      "language": "rust",
+      "case": "rs_ws_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is print_ticket defined?",
+      "essential": [
+        "crates/printer/src/lib.rs"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "crates/printer/src/lib.rs"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_workspace",
+      "language": "rust",
+      "case": "rs_ws_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "Explain the purpose of this workspace codebase.",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "rust_workspace",
+      "language": "rust",
+      "case": "rs_ws_negative",
+      "intent": "negative_or_unrecognized",
+      "predicted_intent": "general_retrieval",
+      "query": "Where is the primary data for the printer?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [
+        "crates/printer/src/lib.rs",
+        "crates/printer/Cargo.toml"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_package_bin",
+      "language": "typescript",
+      "case": "ts_bin_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the application's entry point declared by the package bin?",
+      "essential": [
+        "src/cli.ts"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/cli.ts",
+        "package.json"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_package_bin",
+      "language": "typescript",
+      "case": "ts_bin_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "negative_or_unrecognized",
+      "query": "Where is main defined?",
+      "essential": [
+        "src/cli.ts"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/cli.ts"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 the question does not identify a structure in this repository.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_package_bin",
+      "language": "typescript",
+      "case": "ts_bin_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does help describe the command?",
+      "essential": [
+        "src/util.ts"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/util.ts"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_package_bin",
+      "language": "typescript",
+      "case": "ts_bin_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do for the desk command?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_exports_main",
+      "language": "typescript",
+      "case": "ts_exp_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the application start according to package exports?",
+      "essential": [
+        "src/index.ts"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/index.ts",
+        "src/legacy/main.ts"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_exports_main",
+      "language": "typescript",
+      "case": "ts_exp_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is start defined?",
+      "essential": [
+        "src/index.ts"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/index.ts",
+        "src/legacy/main.ts"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_exports_main",
+      "language": "typescript",
+      "case": "ts_exp_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this project do when exports select the index?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md",
+        "src/index.ts"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_html_entry",
+      "language": "typescript",
+      "case": "ts_html_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the entry point loaded by the HTML page?",
+      "essential": [
+        "src/boot.tsx"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/boot.tsx",
+        "index.html"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_html_entry",
+      "language": "typescript",
+      "case": "ts_html_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is boot defined?",
+      "essential": [
+        "src/boot.tsx"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/boot.tsx"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_html_entry",
+      "language": "typescript",
+      "case": "ts_html_flow",
+      "intent": "execution_flow",
+      "predicted_intent": "execution_flow",
+      "query": "Trace the execution flow from the page script.",
+      "essential": [
+        "src/boot.tsx"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {
+        "1": 0.0,
+        "3": 0.0,
+        "5": 0.0
+      },
+      "mrr": 0.0,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_html_entry",
+      "language": "typescript",
+      "case": "ts_html_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What is this repository about from the page that loads it?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_nested_main",
+      "language": "typescript",
+      "case": "ts_nest_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the application's entry point rather than the demo?",
+      "essential": [
+        "src/main.tsx"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "examples/demo/main.tsx",
+        "src/main.tsx"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a declared application entry point.",
+      "recall": {
+        "1": 0.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 0.5,
+      "wrong_top": true,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_nested_main",
+      "language": "typescript",
+      "case": "ts_nest_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is mount declared?",
+      "essential": [
+        "src/main.tsx"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/main.tsx"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "ts_nested_main",
+      "language": "typescript",
+      "case": "ts_nest_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does demo render a sample?",
+      "essential": [
+        "examples/demo/main.tsx"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "examples/demo/main.tsx"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_no_executable",
+      "language": "negative",
+      "case": "neg_none_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the application start if the tree has no program?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_no_executable",
+      "language": "negative",
+      "case": "neg_none_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does the entry point affect when nothing launches?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_no_executable",
+      "language": "negative",
+      "case": "neg_none_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do with only notes?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_no_executable",
+      "language": "negative",
+      "case": "neg_none_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is LaunchPad defined?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_library_only",
+      "language": "negative",
+      "case": "neg_lib_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the main entry of this Python library?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_library_only",
+      "language": "negative",
+      "case": "neg_lib_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is quote_total defined?",
+      "essential": [
+        "catalog/pricing.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "catalog/pricing.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_library_only",
+      "language": "negative",
+      "case": "neg_lib_general",
+      "intent": "general_retrieval",
+      "predicted_intent": "general_retrieval",
+      "query": "How does quote_total price a line?",
+      "essential": [
+        "catalog/pricing.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "catalog/pricing.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 a single keyword match does not establish that this answers the question.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": false,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_library_only",
+      "language": "negative",
+      "case": "neg_lib_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repo do as a library?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_malformed",
+      "language": "negative",
+      "case": "neg_bad_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the application's entry point when the manifests are broken?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_malformed",
+      "language": "negative",
+      "case": "neg_bad_effect",
+      "intent": "entry_effect",
+      "predicted_intent": "entry_effect",
+      "query": "What does changing the application entry point affect if no launcher parses?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_malformed",
+      "language": "negative",
+      "case": "neg_bad_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What does this repository do with broken manifests?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_malformed",
+      "language": "negative",
+      "case": "neg_bad_negative",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the ledger table schema defined?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_misleading_names",
+      "language": "negative",
+      "case": "neg_name_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where does the application start given only misleading filenames?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_misleading_names",
+      "language": "negative",
+      "case": "neg_name_symbol",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is Helper defined?",
+      "essential": [
+        "src/entry.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/entry.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_misleading_names",
+      "language": "negative",
+      "case": "neg_name_overview",
+      "intent": "overview",
+      "predicted_intent": "overview",
+      "query": "What is this project about if the filenames are decoys?",
+      "essential": [
+        "README.md"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "README.md"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_misleading_names",
+      "language": "negative",
+      "case": "neg_name_negative",
+      "intent": "negative_or_unrecognized",
+      "predicted_intent": "general_retrieval",
+      "query": "Where is the data behind those filenames?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [],
+      "confidence": "insufficient",
+      "insufficient": true,
+      "evidence_note": "Needs more information \u2014 no project knowledge matched this task.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_test_reference",
+      "language": "negative",
+      "case": "neg_test_prod",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is LedgerEntry defined?",
+      "essential": [
+        "src/ledger.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_test_reference",
+      "language": "negative",
+      "case": "neg_test_only",
+      "intent": "symbol_definition",
+      "predicted_intent": "symbol_definition",
+      "query": "Where is PhantomOnly defined?",
+      "essential": [
+        "tests/test_phantom.py"
+      ],
+      "expected_confidence": "low",
+      "polarity": "positive",
+      "returned": [
+        "tests/test_phantom.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a matching definition.",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_test_reference",
+      "language": "negative",
+      "case": "neg_test_model",
+      "intent": "schema",
+      "predicted_intent": "schema",
+      "query": "Where is the LedgerEntry model defined?",
+      "essential": [
+        "src/ledger.py"
+      ],
+      "expected_confidence": "high",
+      "polarity": "positive",
+      "returned": [
+        "src/ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "confidence": "high",
+      "insufficient": false,
+      "evidence_note": "",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "neg_test_reference",
+      "language": "negative",
+      "case": "neg_test_entry",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the entry point of the ledger library?",
+      "essential": [],
+      "expected_confidence": "not_high",
+      "polarity": "negative",
+      "returned": [
+        "tests/test_ledger.py",
+        "src/ledger.py",
+        "src/usage.py"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 retrieved files do not include a declared application entry point.",
+      "recall": {},
+      "mrr": null,
+      "wrong_top": null,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    },
+    {
+      "repo": "compat_stale_index",
+      "language": "compatibility",
+      "case": "compat_null_role",
+      "intent": "application_entry",
+      "predicted_intent": "application_entry",
+      "query": "Where is the application's entry point?",
+      "essential": [
+        "src/main.rs"
+      ],
+      "expected_confidence": "not_high",
+      "polarity": "positive",
+      "returned": [
+        "src/main.rs",
+        "src/entry_helper.rs"
+      ],
+      "confidence": "low",
+      "insufficient": false,
+      "evidence_note": "Low confidence \u2014 entry point role was not established for the retrieved files.",
+      "fresh_returned": [
+        "src/main.rs"
+      ],
+      "extractor_version_current_after_stamp": false,
+      "stamped_extractor_version": "4:stalebenchmark",
+      "live_extractor_version": "6:4eefaaa35f356f25",
+      "recall": {
+        "1": 1.0,
+        "3": 1.0,
+        "5": 1.0
+      },
+      "mrr": 1.0,
+      "wrong_top": false,
+      "high_conf_miss": false,
+      "confidence_accurate": true,
+      "negative_fp": false
+    }
+  ]
+}
