@@ -19,6 +19,10 @@ AI agents waste enormous amounts of usage because they repeatedly process inform
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture.
 
+## Licensing
+
+Your first project is free. Additional projects need Pro. See [docs/licensing.md](docs/licensing.md).
+
 ## Getting Started
 
 ### Prerequisites

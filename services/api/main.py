@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent.parent))
 
 from fastapi import FastAPI, HTTPException, Depends
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
@@ -99,6 +100,16 @@ def get_context_assembler_dep() -> ContextAssembler:
 def get_token_estimator_dep() -> TokenEstimator:
     return TokenEstimator()
 
+
+def _paywall_response(project_id: str, memory_store: MemoryStore, root_path: str = ""):
+    """402 body when this workspace is past the free project. None when retrieval may run."""
+    from packages.licensing.access import workspace_decision
+
+    denied = workspace_decision(project_id, root_path, memory_store)
+    if denied:
+        return JSONResponse(status_code=402, content=denied)
+    return None
+
 # API Endpoints
 @app.get("/")
 async def root():
@@ -140,6 +151,9 @@ async def get_context(
 ):
     """Get relevant context for a project and task."""
     try:
+        blocked = _paywall_response(request.project_id, agent.memory_store)
+        if blocked is not None:
+            return blocked
         max_items = request.max_knowledge_items if request.max_knowledge_items is not None else 10
         context = agent.get_project_context(
             request.project_id,
@@ -237,6 +251,9 @@ async def search_knowledge(
 ):
     """Search for knowledge in a project."""
     try:
+        blocked = _paywall_response(request.project_id, agent.memory_store)
+        if blocked is not None:
+            return blocked
         limit = request.limit if request.limit is not None else 10
         results = agent.search_project_knowledge(
             request.project_id,
@@ -260,6 +277,9 @@ async def trace_code_flow(
 ):
     """Trace a short ordered code-flow evidence path for a project question."""
     try:
+        blocked = _paywall_response(request.project_id, agent.memory_store)
+        if blocked is not None:
+            return blocked
         if len(request.query) > MAX_QUERY_LENGTH:
             raise HTTPException(status_code=413, detail="Query exceeds maximum length")
         return agent.trace_code_flow(

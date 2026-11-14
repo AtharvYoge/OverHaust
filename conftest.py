@@ -1,5 +1,7 @@
 """Pytest fixtures — keep embeddings off unless test is marked @pytest.mark.embeddings."""
 import os
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 
@@ -15,3 +17,18 @@ def embeddings_default_off(request):
         os.environ.pop("OVERHAUST_EMBEDDINGS", None)
     else:
         os.environ["OVERHAUST_EMBEDDINGS"] = prev
+
+
+@pytest.fixture(autouse=True)
+def isolated_entitlements(tmp_path_factory, monkeypatch):
+    """Keep test retrieval off the user's ~/.overhaust/entitlements.json.
+
+    The suite uses many temporary workspaces, so the test store is Pro.
+    License tests point OVERHAUST_ENTITLEMENTS_PATH at their own file.
+    """
+    path = tmp_path_factory.mktemp("entitlements") / "entitlements.json"
+    monkeypatch.setenv("OVERHAUST_ENTITLEMENTS_PATH", str(path))
+    from packages.licensing.entitlements import activate_pro
+
+    activate_pro(datetime.now(timezone.utc) + timedelta(days=3650))
+    yield path

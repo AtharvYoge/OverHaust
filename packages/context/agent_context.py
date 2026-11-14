@@ -215,6 +215,7 @@ def invoke_context_request(
     limit = REST_MAX_PROMPT_LENGTH if max_prompt_length is None else int(max_prompt_length)
     cleaned_prompt = _validate_prompt(prompt, max_length=limit)
     resolved_id = _resolve_project_id(project_id, root_path, memory_store)
+    _require_workspace_license(resolved_id, root_path, memory_store)
 
     clamped_files = _clamp_budget(max_files, get_context_max_files())
     clamped_symbols = _clamp_budget(max_symbols, get_context_max_symbols())
@@ -231,6 +232,18 @@ def invoke_context_request(
     )
     _log_context_request(response)
     return response
+
+
+def _require_workspace_license(project_id: str, root_path: Optional[str], memory_store) -> None:
+    """Stop before retrieval when this workspace is not the free project or Pro."""
+    workspace = (root_path or "").strip()
+    if not workspace:
+        from services.ingestion.index_store import ProjectIndexStore
+        workspace = ProjectIndexStore(memory_store).get_project_root(project_id) or ""
+    if not workspace:
+        return
+    from packages.licensing.access import authorize_workspace
+    authorize_workspace(workspace)
 
 
 def resolve_project_id(root_path: str, memory_store=None) -> Optional[str]:

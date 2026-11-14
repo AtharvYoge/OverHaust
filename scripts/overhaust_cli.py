@@ -3,7 +3,9 @@
 OverHaust unified CLI.
 
   overhaust doctor        host integration diagnostics (composed via the manager)
-  overhaust status        core health + projects + connected hosts
+  overhaust status        core health + license + connected hosts
+  overhaust activate      store a local Pro expiry (no payment details)
+  overhaust projects      list known projects and their license state
   overhaust integrations  list adapters and their lifecycle state
   overhaust connect       install OverHaust into detected hosts (adapter.install)
   overhaust disconnect    remove OverHaust-owned host config (adapter.uninstall)
@@ -16,7 +18,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Sequence
 
@@ -58,9 +62,68 @@ def cmd_doctor(args, mgr: IntegrationManager) -> int:
     return 1 if report.result in {"ACTION_REQUIRED", "UNSUPPORTED"} else 0
 
 
+def _license_view(cwd: Optional[str] = None):
+    from packages.licensing.entitlements import license_status
+    return license_status(cwd or os.getcwd())
+
+
 def cmd_status(args, mgr: IntegrationManager) -> int:
     report = mgr.status(args.adapters)
-    _emit(report.to_dict(), args.json, format_status(report))
+    license_info = _license_view()
+    if args.json:
+        body = report.to_dict()
+        body["license"] = license_info
+        print(json.dumps(body, indent=2))
+        return 0
+    from packages.licensing.entitlements import format_license
+    print(format_status(report), end="")
+    print(format_license(license_info), end="")
+    return 0
+
+
+def _parse_expiry(value: str) -> datetime:
+    text = (value or "").strip()
+    if text.lower().startswith("pro:"):
+        text = text.split(":", 1)[1].strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def cmd_activate(args, mgr: IntegrationManager) -> int:
+    """Write pro_until. The token itself is not stored."""
+    from packages.licensing.entitlements import activate_pro
+
+    raw = args.until or args.token or ""
+    if not raw:
+        if not sys.stdin.isatty():
+            print("Pass --until or --token. No payment data is stored.", file=sys.stderr)
+            return 2
+        raw = input("License token or Pro expiry (ISO8601): ").strip()
+    if not raw:
+        print("No expiry provided.", file=sys.stderr)
+        return 2
+    try:
+        until = _parse_expiry(raw)
+    except ValueError:
+        print("Could not read an expiry. Use --until with an ISO8601 time.", file=sys.stderr)
+        return 2
+    activate_pro(until)
+    print(f"Pro active until {until.astimezone(timezone.utc).replace(microsecond=0).isoformat()}")
+    return 0
+
+
+def cmd_projects(args, mgr: IntegrationManager) -> int:
+    from packages.licensing.entitlements import format_projects, load
+
+    data = load()
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        print(format_projects(data), end="")
     return 0
 
 
@@ -137,7 +200,13 @@ def build_parser() -> argparse.ArgumentParser:
         return p
 
     add("doctor", "integration diagnostics", cmd_doctor)
-    add("status", "core + projects + hosts", cmd_status)
+    add("status", "core + license + hosts", cmd_status)
+
+    p_act = add("activate", "store a local Pro expiry", cmd_activate)
+    p_act.add_argument("--until", help="Pro expiry as ISO8601")
+    p_act.add_argument("--token", help="License token containing an expiry. The token is not stored.")
+
+    add("projects", "list known projects and license state", cmd_projects)
 
     p_int = add("integrations", "list adapters and state", cmd_integrations)
     p_int.add_argument("-v", "--verbose", action="store_true")
@@ -156,6 +225,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command in {"activate", "projects"}:
+        return args.fn(args, None)
     mgr = IntegrationManager(probe_emission=args.probe_emission)
     return args.fn(args, mgr)
 

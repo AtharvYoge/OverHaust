@@ -185,7 +185,20 @@ def run_user_prompt_interception(
         )
 
     except Exception as exc:
+        from packages.licensing.access import PaymentRequiredError
+
         debug.latency_ms = int((time.perf_counter() - t0) * 1000)
+        if isinstance(exc, PaymentRequiredError):
+            message = exc.payload.get("message", "")
+            debug.error = "payment_required"
+            emit_debug_report(debug)
+            return InterceptionResult(
+                hook_stdout=format_hook_output(message),
+                additional_context=message,
+                project_id=debug.project_id,
+                debug=debug,
+                response_payload=exc.payload,
+            )
         debug.error = str(exc)
         emit_debug_report(debug)
         return InterceptionResult(

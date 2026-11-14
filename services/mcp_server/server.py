@@ -150,6 +150,17 @@ TOOL_DEFS = [
         },
     ),
     types.Tool(
+        name="overhaust_status",
+        description="Show whether the free project is used, whether Pro is active, and whether the current workspace is allowed.",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "root_path": _json_schema_string("Workspace path. Defaults to the current directory."),
+            },
+            "required": [],
+        },
+    ),
+    types.Tool(
         name="estimate_context",
         description="Estimate token usage for arbitrary text (tiktoken-based estimate, not provider billing).",
         input_schema={
@@ -245,7 +256,14 @@ class OverhaustMCPServer:
             return _err(str(e))
         return _ok({"memory_id": mid})
 
+    def _license_block(self, project_id: str = "", root_path: str = ""):
+        from packages.licensing.access import workspace_decision
+        return workspace_decision(project_id, root_path, self.store)
+
     def _tool_search_memory(self, args: Dict[str, Any]):
+        denied = self._license_block(args.get("project_id") or "")
+        if denied:
+            return _ok(denied)
         from packages.context.retrieval import search_project_knowledge
         results = search_project_knowledge(
             args["project_id"], args["query"],
@@ -266,6 +284,9 @@ class OverhaustMCPServer:
     _tool_search_project_knowledge = _tool_search_memory
 
     def _tool_trace_code_flow(self, args: Dict[str, Any]):
+        denied = self._license_block(args.get("project_id") or "")
+        if denied:
+            return _ok(denied)
         from packages.context.retrieval import trace_code_flow
         max_steps = args.get("max_steps")
         result = trace_code_flow(
@@ -277,6 +298,9 @@ class OverhaustMCPServer:
         return _ok(result)
 
     def _tool_build_context(self, args: Dict[str, Any]):
+        denied = self._license_block(args.get("project_id") or "")
+        if denied:
+            return _ok(denied)
         try:
             ctx = self.agent.get_project_context(
                 args["project_id"], args["task"],
@@ -312,6 +336,7 @@ class OverhaustMCPServer:
 
         prompt = args.get("prompt") or args.get("task") or ""
         include_code_flow = args.get("include_code_flow", "auto")
+        from packages.licensing.access import PaymentRequiredError
         try:
             response = invoke_context_request(
                 args.get("project_id") or "",
@@ -323,9 +348,26 @@ class OverhaustMCPServer:
                 max_symbols=args.get("max_symbols"),
                 max_prompt_length=MCP_MAX_PROMPT_LENGTH,
             )
+        except PaymentRequiredError as exc:
+            return _ok(exc.payload)
         except ValueError as e:
             return _err(str(e))
         return _ok(response.to_mcp_payload())
+
+    def _tool_overhaust_status(self, args: Dict[str, Any]):
+        import os
+        from packages.licensing.entitlements import license_status
+
+        workspace = args.get("root_path") or args.get("path") or os.getcwd()
+        status = license_status(workspace)
+        return _ok({
+            "free_project_used": status["free_project_used"],
+            "pro_active": status["pro_active"],
+            "current_project_allowed": status["current_project_allowed"],
+            "free_project_id": status["free_project_id"],
+            "pro_until": status["pro_until"],
+            "current_project_id": status["current_project_id"],
+        })
 
     def _tool_update_memory(self, args: Dict[str, Any]):
         ok = self.store.update_memory(args["memory_id"],
