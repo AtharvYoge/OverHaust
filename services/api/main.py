@@ -562,6 +562,9 @@ async def index_project(
     except HTTPException:
         raise
     except Exception as e:
+        from packages.licensing.access import PaymentRequiredError
+        if isinstance(e, PaymentRequiredError):
+            return JSONResponse(status_code=402, content=e.payload)
         logger.error(f"Indexing failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 

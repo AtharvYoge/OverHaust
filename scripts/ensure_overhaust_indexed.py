@@ -27,7 +27,13 @@ def ensure_overhaust_indexed(root: Path | None = None) -> dict:
 
 
 def main() -> int:
-    result = ensure_overhaust_indexed()
+    from packages.licensing.access import PaymentRequiredError
+
+    try:
+        result = ensure_overhaust_indexed()
+    except PaymentRequiredError as exc:
+        print(exc.payload.get("message", "payment_required"), file=sys.stderr)
+        return 3
     print(
         f"Indexed {result['project_id']}: mode={result['mode']} "
         f"files={result['file_count']} root={result['root_path']}"

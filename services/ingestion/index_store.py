@@ -182,6 +182,8 @@ class ProjectIndexStore:
         longer produce (or would now produce for the first time).
         """
         normalized_root = str(Path(root_path).expanduser().resolve())
+        from packages.licensing.access import authorize_workspace
+        authorize_workspace(normalized_root)
         stale_extractor = not self.extractor_version_is_current(project_id)
         previous = (
             None if (force_full or stale_extractor) else self.load_index(project_id)
@@ -333,6 +335,9 @@ class ProjectIndexStore:
         except PathSecurityError:
             raise
         except Exception as exc:
+            from packages.licensing.access import PaymentRequiredError
+            if isinstance(exc, PaymentRequiredError):
+                raise
             logger.warning("Index sync failed for %s: %s", project_id, exc)
             return self.load_index(project_id)
 

@@ -41,6 +41,7 @@ def main() -> int:
         print(f"Root path is not a directory: {root}", file=sys.stderr)
         return 1
 
+    from packages.licensing.access import PaymentRequiredError
     from services.ingestion.project_lifecycle import ensure_project_indexed
 
     try:
@@ -51,6 +52,9 @@ def main() -> int:
             description=args.description,
             force_full=args.force_full,
         )
+    except PaymentRequiredError as exc:
+        print(exc.payload.get("message", "payment_required"), file=sys.stderr)
+        return 3
     except ValueError as exc:
         print(f"Registration failed: {exc}", file=sys.stderr)
         return 2

@@ -33,16 +33,35 @@ Your first project is free. Additional projects need Pro. See [docs/licensing.md
 
 ### Backend Setup
 
+A virtualenv is optional. These commands use `python3` on your PATH.
+
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/overhaust.git
-cd overhaust
+git clone https://github.com/AtharvYoge/OverHaust.git
+cd OverHaust
 
-# Install Python dependencies
-python -m pip install -r requirements.txt
+python3 -m pip install -r requirements.txt
+```
 
-# Start the API server from the repo root
-python -m services.api.main
+Put the `overhaust` command on your PATH:
+
+```bash
+mkdir -p "$HOME/.local/bin"
+ln -sf "$(pwd)/scripts/overhaust_cli.py" "$HOME/.local/bin/overhaust"
+chmod +x "$HOME/.local/bin/overhaust"
+```
+
+If `overhaust` is not found, add `$HOME/.local/bin` to your PATH.
+
+Cursor, Claude Code, and Codex pick up OverHaust from the installer. It writes the MCP server into the host config (for Cursor, `~/.cursor/mcp.json`) and does not ask you to edit that file by hand:
+
+```bash
+python3 scripts/install_agent_integration.py --agent cursor
+```
+
+Use `--agent claude`, `--agent codex`, or `--agent all` for the other hosts. Then start the API from the repo root if you want the HTTP service:
+
+```bash
+python3 -m services.api.main
 ```
 
 The API will be available at http://localhost:8000 by default. Override the base URL with:

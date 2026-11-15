@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -25,6 +26,10 @@ def main() -> int:
     tmpdir = tempfile.mkdtemp()
     db = tempfile.NamedTemporaryFile(suffix=".db", delete=False).name
     root = Path(tmpdir)
+    # Keep this smoke run off the user's database and entitlements file.
+    os.environ["OVERHAUST_EMBEDDINGS"] = "0"
+    os.environ["OVERHAUST_DB_PATH"] = db
+    os.environ["OVERHAUST_ENTITLEMENTS_PATH"] = str(root / "entitlements.json")
     make_kot_tree(root)
 
     store = MemoryStore(db)

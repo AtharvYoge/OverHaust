@@ -438,9 +438,18 @@ class IntegrationManager:
             from services.ingestion.index_store import ProjectIndexStore
 
             store = memory_store or get_memory_store()
+            listed = list(store.list_projects())
+            if not listed:
+                return {
+                    "ok": True,
+                    "db_path": os.environ.get("OVERHAUST_DB_PATH") or getattr(store, "db_path", ""),
+                    "project_count": 0,
+                    "projects": [],
+                    "note": "no projects indexed yet",
+                }
             index_store = ProjectIndexStore(store)
             reports: List[Dict[str, Any]] = []
-            for project in store.list_projects():
+            for project in listed:
                 pid = project.get("id") or project.get("project_id")
                 if not pid:
                     continue
@@ -448,10 +457,11 @@ class IntegrationManager:
                 health.setdefault("name", project.get("name", ""))
                 reports.append(health)
             return {
-                "ok": all(r.get("ok") for r in reports) if reports else False,
+                "ok": all(r.get("ok") for r in reports) if reports else True,
                 "db_path": os.environ.get("OVERHAUST_DB_PATH") or getattr(store, "db_path", ""),
                 "project_count": len(reports),
                 "projects": reports,
+                "note": "" if reports else "no projects indexed yet",
             }
         except Exception as exc:  # status must never crash on core issues
             return {"ok": False, "error": str(exc), "project_count": 0, "projects": []}
@@ -550,7 +560,12 @@ def format_status(report: StatusReport) -> str:
     if "error" in core:
         lines.append(f"  ! {core['error']}")
     else:
-        lines.append(f"  index health: {'OK' if core.get('ok') else 'ISSUES'}")
+        if core.get("ok"):
+            lines.append("  index health: OK")
+            if core.get("project_count") == 0:
+                lines.append("  no projects indexed yet")
+        else:
+            lines.append("  index health: ISSUES")
         if core.get("db_path"):
             lines.append(f"  db: {core['db_path']}")
     lines.extend(["", f"Projects ({len(report.projects)})"])

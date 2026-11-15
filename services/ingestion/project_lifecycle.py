@@ -33,6 +33,8 @@ def ensure_project_indexed(
         memory_store = get_memory_store()
 
     repo = str(Path(root_path).expanduser().resolve())
+    from packages.licensing.access import authorize_workspace
+    authorize_workspace(repo)
     existing = memory_store.get_project(project_id)
     newly_registered = existing is None
     display_name = name or (existing or {}).get("name") or project_id

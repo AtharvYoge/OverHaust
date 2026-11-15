@@ -62,7 +62,11 @@ def test_second_project_is_blocked(tmp_path, monkeypatch):
     assert payload["checkout_url"].startswith("https://overhaust.dev/checkout?project=")
     assert unquote(payload["checkout_url"].split("project=", 1)[1]) == get_project_id(str(second))
     assert load()["free_project_id"] == get_project_id(str(first))
-    assert all(item["id"] != get_project_id(str(second)) for item in load()["projects"])
+    blocked = [item for item in load()["projects"] if item["id"] == get_project_id(str(second))]
+    assert len(blocked) == 1
+    assert blocked[0]["licensed"] is False
+    from packages.licensing.entitlements import format_projects
+    assert "[blocked]" in format_projects()
 
 
 def test_pro_allows_second_project(tmp_path, monkeypatch):
@@ -105,6 +109,81 @@ def test_git_remote_id_is_preferred(tmp_path):
     path_id = get_project_id(str(loose))
     assert path_id.startswith("path:")
     assert not path_id.startswith("git:")
+
+
+def test_expired_pro_uses_expiry_message(tmp_path, monkeypatch):
+    _use_store(monkeypatch, tmp_path / "entitlements.json")
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    register_project(get_project_id(str(first)))
+    activate_pro(datetime.now(timezone.utc) + timedelta(days=30))
+    assert access_decision(str(second)) is None
+    activate_pro(datetime.now(timezone.utc) - timedelta(days=1))
+
+    payload = access_decision(str(second))
+
+    assert payload["error"] == "payment_required"
+    assert payload["message"].startswith("Your OverHaust Pro subscription has expired.")
+    assert "This is a new project" not in payload["message"]
+    assert payload["checkout_url"] in payload["message"]
+    assert "Upgrade to Pro ($5/month):" in payload["message"]
+    from packages.licensing.entitlements import format_projects
+    text = format_projects()
+    assert f"[free] {get_project_id(str(first))}" in text
+    assert f"[expired] {get_project_id(str(second))}" in text
+
+
+def test_active_pro_keeps_free_label(tmp_path, monkeypatch):
+    _use_store(monkeypatch, tmp_path / "entitlements.json")
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    register_project(get_project_id(str(first)))
+    activate_pro(datetime.now(timezone.utc) + timedelta(days=30))
+    assert access_decision(str(second)) is None
+    from packages.licensing.entitlements import format_projects
+    text = format_projects()
+    assert f"[free] {get_project_id(str(first))}" in text
+    assert f"[pro] {get_project_id(str(second))}" in text
+
+
+def test_unlicensed_project_is_not_indexed(tmp_path, monkeypatch):
+    _use_store(monkeypatch, tmp_path / "entitlements.json")
+    from packages.licensing.access import PaymentRequiredError
+    from packages.memory.memory_store import MemoryStore
+    from services.ingestion.index_store import ProjectIndexStore
+
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    (first / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (second / "b.py").write_text("y = 2\n", encoding="utf-8")
+    store = MemoryStore(str(tmp_path / "memory.db"))
+    index_store = ProjectIndexStore(store)
+    index_store.sync_project("one", str(first))
+
+    with pytest.raises(PaymentRequiredError):
+        index_store.sync_project("two", str(second))
+
+    assert index_store.load_index_or_none("two") is None
+    assert index_store.load_index_or_none("one") is not None
+
+
+def test_status_without_path_does_not_use_cwd(tmp_path, monkeypatch):
+    _use_store(monkeypatch, tmp_path / "entitlements.json")
+    from packages.memory.memory_store import MemoryStore
+    from services.mcp_server.server import OverhaustMCPServer
+
+    server = OverhaustMCPServer(memory_store=MemoryStore(str(tmp_path / "memory.db")))
+    raw = server._tool_overhaust_status({}).content[0].text
+    body = json.loads(raw)
+    assert body["project_context"] == "no project context"
+    assert body["current_project_id"] is None
+    assert body["current_project_allowed"] is False
 
 
 def test_status_tool_reports_license_fields(tmp_path, monkeypatch):

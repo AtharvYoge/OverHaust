@@ -5,10 +5,17 @@ from __future__ import annotations
 from typing import Optional
 from urllib.parse import quote
 
-from packages.licensing.entitlements import is_project_allowed, register_project
+from packages.licensing.entitlements import (
+    is_project_allowed,
+    load,
+    note_blocked_project,
+    pro_active,
+    register_project,
+)
 from packages.shared.project_id import get_project_id
 
 CHECKOUT_BASE = "https://overhaust.dev/checkout"
+PRO_PRICE = "$5/month"
 
 
 class PaymentRequiredError(Exception):
@@ -23,27 +30,47 @@ def checkout_url(project_id: str) -> str:
     return f"{CHECKOUT_BASE}?project={quote(project_id, safe='')}"
 
 
-def payment_required_payload(project_id: str) -> dict:
+def payment_required_payload(project_id: str, *, expired: bool = False) -> dict:
     url = checkout_url(project_id)
+    if expired:
+        lead = "Your OverHaust Pro subscription has expired."
+    else:
+        lead = "OverHaust free plan covers 1 project. This is a new project."
     return {
         "error": "payment_required",
         "message": (
-            "OverHaust free plan covers 1 project. This is a new project.\n\n"
-            "Upgrade to Pro ($5/month):\n"
+            f"{lead}\n\n"
+            f"Upgrade to Pro ({PRO_PRICE}):\n"
             f"{url}"
         ),
         "checkout_url": url,
     }
 
 
+def _pro_expired_for(project_id: str) -> bool:
+    """True when this project was covered by Pro and that expiry is in the past."""
+    data = load()
+    if pro_active(data) or data.get("free_project_id") == project_id:
+        return False
+    if not data.get("pro_until"):
+        return False
+    return any(
+        item.get("id") == project_id and item.get("licensed")
+        for item in data.get("projects") or []
+    )
+
+
 def access_decision(path: str) -> Optional[dict]:
     """Register an allowed workspace. Return the paywall payload when it is blocked.
 
-    A blocked project is not registered and retrieval must not run.
+    A blocked project is recorded as unlicensed so it can be listed. Retrieval
+    and indexing must not run.
     """
     project_id = get_project_id(path)
     if not is_project_allowed(project_id):
-        return payment_required_payload(project_id)
+        expired = _pro_expired_for(project_id)
+        note_blocked_project(project_id)
+        return payment_required_payload(project_id, expired=expired)
     register_project(project_id)
     return None
 

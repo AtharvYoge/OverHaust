@@ -373,10 +373,14 @@ def test_status_reports_core_projects_and_hosts():
     a.install()
     report = _mgr(a, FakeAdapter("b", detected=False)).status(memory_store=_EmptyStore())
     assert report.core["project_count"] == 0
+    assert report.core["ok"] is True
     assert report.projects == []
     assert {h["adapter_id"] for h in report.hosts} == {"a", "b"}
     assert "1 connected host(s), 1 detected, 0 project(s)" == report.summary
     text = format_status(report)
+    assert "index health: OK" in text
+    assert "no projects indexed yet" in text
+    assert "ISSUES" not in text
     assert "model_consumption=unverified" in text
     assert "tokens" not in text.lower()  # no invented metrics
 

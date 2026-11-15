@@ -29,6 +29,11 @@ def _json_schema_string(desc: str) -> Dict[str, Any]:
 
 TOOL_DEFS = [
     types.Tool(
+        name="list_projects",
+        description="List registered projects and whether each one is indexed.",
+        input_schema={"type": "object", "properties": {}, "required": []},
+    ),
+    types.Tool(
         name="create_project",
         description="Create a project in Overhaust memory (required before storing memories).",
         input_schema={
@@ -151,11 +156,11 @@ TOOL_DEFS = [
     ),
     types.Tool(
         name="overhaust_status",
-        description="Show whether the free project is used, whether Pro is active, and whether the current workspace is allowed.",
+        description="Show whether the free project is used, whether Pro is active, and whether the given workspace is allowed. Requires root_path.",
         input_schema={
             "type": "object",
             "properties": {
-                "root_path": _json_schema_string("Workspace path. Defaults to the current directory."),
+                "root_path": _json_schema_string("Workspace path to check. Required. Without it the tool reports no project context."),
             },
             "required": [],
         },
@@ -220,6 +225,10 @@ class OverhaustMCPServer:
             return _err(f"{type(e).__name__}: {e}")
 
     # ------------------------------------------------------------------
+
+    def _tool_list_projects(self, args: Dict[str, Any]):
+        from packages.context.agent_context import list_projects_for_agent
+        return _ok({"projects": list_projects_for_agent(self.store)})
 
     def _tool_create_project(self, args: Dict[str, Any]):
         pid = self.store.add_project(args["project_id"], args["name"],
@@ -355,10 +364,20 @@ class OverhaustMCPServer:
         return _ok(response.to_mcp_payload())
 
     def _tool_overhaust_status(self, args: Dict[str, Any]):
-        import os
         from packages.licensing.entitlements import license_status
 
-        workspace = args.get("root_path") or args.get("path") or os.getcwd()
+        workspace = (args.get("root_path") or args.get("path") or "").strip()
+        if not workspace:
+            status = license_status(None)
+            return _ok({
+                "free_project_used": status["free_project_used"],
+                "pro_active": status["pro_active"],
+                "current_project_allowed": False,
+                "free_project_id": status["free_project_id"],
+                "pro_until": status["pro_until"],
+                "current_project_id": None,
+                "project_context": "no project context",
+            })
         status = license_status(workspace)
         return _ok({
             "free_project_used": status["free_project_used"],
@@ -367,6 +386,7 @@ class OverhaustMCPServer:
             "free_project_id": status["free_project_id"],
             "pro_until": status["pro_until"],
             "current_project_id": status["current_project_id"],
+            "project_context": workspace,
         })
 
     def _tool_update_memory(self, args: Dict[str, Any]):

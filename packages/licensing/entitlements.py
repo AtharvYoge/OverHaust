@@ -100,6 +100,33 @@ def is_project_allowed(project_id: str, path: Optional[Path] = None) -> bool:
     return data.get("free_project_id") == project_id
 
 
+def note_blocked_project(project_id: str, path: Optional[Path] = None) -> Dict[str, Any]:
+    """Remember a denied project so `overhaust projects` can show it as blocked.
+
+    Does not claim the free slot and does not clear a previous Pro license.
+    """
+    data = load(path)
+    for item in data["projects"]:
+        if item["id"] == project_id:
+            return item
+    seen = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    record = {"id": project_id, "first_seen": seen, "licensed": False}
+    data["projects"].append(record)
+    save(data, path)
+    return record
+
+
+def project_license_state(item: Dict[str, Any], record: Dict[str, Any]) -> str:
+    """One of free, pro, blocked, expired."""
+    if item.get("id") == record.get("free_project_id"):
+        return "free"
+    if pro_active(record):
+        return "pro"
+    if item.get("licensed"):
+        return "expired"
+    return "blocked"
+
+
 def register_project(project_id: str, path: Optional[Path] = None) -> Dict[str, Any]:
     """Record a project. The first one becomes the free project."""
     data = load(path)
@@ -153,6 +180,8 @@ def format_license(status: Dict[str, Any]) -> str:
     free = status.get("free_project_id") or "(none yet)"
     if status.get("pro_active"):
         pro = f"active until {status.get('pro_until')}"
+    elif status.get("pro_until"):
+        pro = f"expired {status.get('pro_until')}"
     else:
         pro = "inactive"
     if not status.get("current_project_id"):
@@ -179,14 +208,8 @@ def format_projects(data: Optional[Dict[str, Any]] = None) -> str:
     if not projects:
         lines.append("  (none)")
         return "\n".join(lines) + "\n"
-    free = record.get("free_project_id")
     for item in projects:
-        if item["id"] == free and not pro_active(record):
-            state = "free"
-        elif item.get("licensed") or pro_active(record):
-            state = "pro" if pro_active(record) else "licensed"
-        else:
-            state = "blocked"
+        state = project_license_state(item, record)
         lines.append(f"  [{state}] {item['id']}")
         if item.get("first_seen"):
             lines.append(f"      first seen {item['first_seen']}")
