@@ -1,0 +1,23 @@
+[
+  {
+    "id": "REPO-001",
+    "repo": "owner/name",
+    "question": "Where does this application start?",
+    "intent": "application_entry",
+    "primary_files": ["relative/path"],
+    "supporting_files": ["relative/path"],
+    "relevant_symbols": ["SymbolName"],
+    "expected_answer": "string",
+    "rationale": "string",
+    "evidence": [
+      {
+        "file": "relative/path",
+        "lines": [1, 20],
+        "snippet": "string"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  }
+]

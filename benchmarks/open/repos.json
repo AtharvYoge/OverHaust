@@ -1,0 +1,66 @@
+[
+  {
+    "name": "shuding/nextra",
+    "url": "https://github.com/shuding/nextra",
+    "pinned_commit": "d6e80e1dd627b781429a6ee989b15ebba688c8ea",
+    "language": "TypeScript (Next.js)",
+    "approximate_file_count": 434,
+    "why_chosen": "Nextra is a well-known Next.js documentation framework, small enough to index completely and large enough to ask about entry points, themes, and content loading."
+  },
+  {
+    "name": "Textualize/textual",
+    "url": "https://github.com/Textualize/textual",
+    "pinned_commit": "5e5b7ef58b8c5572c13a3ff9027d756623661495",
+    "language": "Python",
+    "approximate_file_count": 1318,
+    "why_chosen": "Textual is a widely used Python terminal UI, with a clear application object and a widget and event flow that can be read from source."
+  },
+  {
+    "name": "pocketbase/pocketbase",
+    "url": "https://github.com/pocketbase/pocketbase",
+    "pinned_commit": "7f2773ec234b62d0b80ca47c508397cb3d0da3ea",
+    "language": "Go",
+    "approximate_file_count": 733,
+    "why_chosen": "PocketBase is a well-known single-binary Go backend whose server startup, router, and data models are inspectable in one repository."
+  },
+  {
+    "name": "clap-rs/clap",
+    "url": "https://github.com/clap-rs/clap",
+    "pinned_commit": "ec93e71255c0b833a34f50662a3fdb22f53f6ded",
+    "language": "Rust",
+    "approximate_file_count": 429,
+    "why_chosen": "Clap is the standard Rust command-line parser, with a public builder API and derive macros that support symbol and flow questions."
+  },
+  {
+    "name": "dropwizard/dropwizard",
+    "url": "https://github.com/dropwizard/dropwizard",
+    "pinned_commit": "7beac64d3b59abc5d0235452e44677499b5cdbb4",
+    "language": "Java",
+    "approximate_file_count": 1155,
+    "why_chosen": "Dropwizard is a well-known Java web framework whose application bootstrap, configuration, and resource wiring are spread across readable modules."
+  },
+  {
+    "name": "App-vNext/Polly",
+    "url": "https://github.com/App-vNext/Polly",
+    "pinned_commit": "3bac1c877ac5b94f0c09cbf4efe4c15fafce639d",
+    "language": "C#",
+    "approximate_file_count": 874,
+    "why_chosen": "Polly is a widely used C# resilience library whose retry, circuit-breaker, and strategy types are defined in ordinary source files."
+  },
+  {
+    "name": "felangel/bloc",
+    "url": "https://github.com/felangel/bloc",
+    "pinned_commit": "b9be1e252ee24ffbe9f2fb629edc7624b2cfbf05",
+    "language": "Dart",
+    "approximate_file_count": 947,
+    "why_chosen": "Bloc is the well-known Dart state-management library, with a small core and several packages that show how events reach state."
+  },
+  {
+    "name": "jekyll/jekyll",
+    "url": "https://github.com/jekyll/jekyll",
+    "pinned_commit": "97c3bdc822df9d5bea4c269b29a28de5a5e29d70",
+    "language": "Ruby",
+    "approximate_file_count": 449,
+    "why_chosen": "Jekyll is a well-known Ruby static-site tool with a single command entry and a readable site, converter, and template pipeline."
+  }
+]
