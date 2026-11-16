@@ -28,6 +28,16 @@ def _use_store(monkeypatch, path: Path) -> None:
     monkeypatch.setenv("OVERHAUST_ENTITLEMENTS_PATH", str(path))
 
 
+def test_pytest_does_not_resolve_the_home_entitlements_file(monkeypatch):
+    monkeypatch.delenv("OVERHAUST_ENTITLEMENTS_PATH", raising=False)
+    from packages.licensing.entitlements import entitlements_path
+
+    home = Path.home() / ".overhaust" / "entitlements.json"
+    resolved = entitlements_path()
+    assert resolved != home
+    assert resolved == Path(os.environ["OVERHAUST_PYTEST_ENTITLEMENTS_PATH"])
+
+
 def test_first_project_is_free(tmp_path, monkeypatch):
     _use_store(monkeypatch, tmp_path / "entitlements.json")
     project = tmp_path / "first"

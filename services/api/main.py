@@ -168,12 +168,13 @@ async def get_context(
             max_knowledge_items=max_items
         )
         
+        withheld = bool(context.insufficient_evidence)
         # Convert ContextPackage to dict for JSON response
         return {
             "context_id": context.id,
             "project_id": context.project_id,
             "task": context.task,
-            "relevant_knowledge": [
+            "relevant_knowledge": [] if withheld else [
                 {
                     "id": k.id,
                     "project_id": k.project_id,
@@ -189,8 +190,8 @@ async def get_context(
                 }
                 for k in context.relevant_knowledge
             ],
-            "relevant_files": context.relevant_files,
-            "relevant_decisions": [
+            "relevant_files": [] if withheld else list(context.relevant_files or []),
+            "relevant_decisions": [] if withheld else [
                 {
                     "id": d.id,
                     "project_id": d.project_id,
@@ -207,7 +208,7 @@ async def get_context(
                 for d in context.relevant_decisions
             ],
             "current_state": context.current_state,
-            "relevant_memory": context.relevant_memory,
+            "relevant_memory": [] if withheld else context.relevant_memory,
             "constraints": context.constraints,
             "created_at": context.created_at,
             "estimated_tokens": context.estimated_tokens,
@@ -262,15 +263,22 @@ async def search_knowledge(
         if blocked is not None:
             return blocked
         limit = request.limit if request.limit is not None else 10
-        results = agent.search_project_knowledge(
+        from packages.context.retrieval import search_project_knowledge_report
+
+        report = search_project_knowledge_report(
             request.project_id,
             request.query,
-            limit
+            memory_store=agent.memory_store,
+            limit=limit,
         )
+        results = report["results"]
         return {
             "results": results,
             "count": len(results),
             "scored": True,
+            "insufficient_evidence": report["insufficient_evidence"],
+            "evidence_note": report["evidence_note"],
+            "abstained": report["abstained"],
         }
     except Exception as e:
         logger.error(f"Error searching knowledge: {e}")

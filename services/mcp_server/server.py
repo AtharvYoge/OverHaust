@@ -321,11 +321,12 @@ class OverhaustMCPServer:
                 max_knowledge_items=int(args.get("max_items", 10)))
         except ValueError as e:
             return _err(str(e))
+        withheld = bool(ctx.insufficient_evidence)
         return _ok({
             "context_id": ctx.id,
             "estimated_tokens": ctx.estimated_tokens,
             "estimated": True,
-            "knowledge": [
+            "knowledge": [] if withheld else [
                 {"content": k.content, "type": k.knowledge_type,
                  "importance": k.importance_score,
                  "relevance": (k.metadata or {}).get("relevance"),
@@ -333,9 +334,10 @@ class OverhaustMCPServer:
                  "provenance": (k.metadata or {}).get("provenance")}
                 for k in ctx.relevant_knowledge
             ],
-            "decisions": [d.content for d in ctx.relevant_decisions],
+            "decisions": [] if withheld else [d.content for d in ctx.relevant_decisions],
             "constraints": ctx.constraints,
-            "insufficient_evidence": ctx.insufficient_evidence,
+            "relevant_files": [] if withheld else list(ctx.relevant_files or []),
+            "insufficient_evidence": withheld,
             "evidence_note": ctx.evidence_note,
         })
 

@@ -157,11 +157,37 @@ def search_project_knowledge(
     Returns memory dicts enriched with score, reasons, trust, and metadata.
     Includes indexed files/symbols when a project index exists.
     """
+    return search_project_knowledge_report(
+        project_id, query, memory_store=memory_store, engine=engine, limit=limit,
+    )["results"]
+
+
+def search_project_knowledge_report(
+    project_id: str,
+    query: str,
+    memory_store=None,
+    engine: Optional[RelevanceEngine] = None,
+    limit: int = 10,
+) -> Dict[str, Any]:
+    """Ranked results plus an abstention flag.
+
+    ``abstained`` is true only when hits existed and were withheld, so a
+    refusal is distinct from an empty index.
+    """
     scored = _search_with_index(
         project_id, query, memory_store=memory_store, engine=engine, limit=limit
     )
     scored = apply_trust(scored, query)
-    return format_scored_results(answered_hits(scored, query))
+    from packages.knowledge.abstention import assess_evidence
+
+    assessment = assess_evidence(scored, query)
+    insufficient = bool(assessment.get("insufficient_evidence"))
+    return {
+        "results": [] if insufficient else format_scored_results(scored),
+        "insufficient_evidence": insufficient,
+        "evidence_note": assessment.get("evidence_note", ""),
+        "abstained": insufficient and bool(scored),
+    }
 
 
 def answered_hits(scored: List[Any], query: str) -> List[Any]:

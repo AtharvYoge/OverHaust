@@ -368,14 +368,38 @@ def test_flat_unrecognized_list_abstains():
     assert assessment["insufficient_evidence"] is True
 
 
-def test_borderline_path_match_keeps_a_low_confidence_note():
+def test_exact_agreement_boundary_abstains_without_savings(tmp_path, monkeypatch):
+    """Path-only agreement is exactly 0.55. That boundary abstains and records nothing."""
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
     hits = [
         _hit(3.4, ["keyword 'billing'"], path="src/billing/client.ts", symbol="load"),
         _hit(3.1, ["keyword 'retry'"], path="src/billing/client.ts", symbol="save"),
     ]
-    assessment = assess_evidence(hits, "Does the billing client include a retry?")
-    assert assessment["insufficient_evidence"] is False
-    assert assessment["evidence_note"].startswith("Low confidence")
+    query = "Does the billing client include a retry?"
+    assessment = assess_evidence(hits, query)
+    assert assessment["insufficient_evidence"] is True
+    assert "does not match" in assessment["evidence_note"]
     from packages.context.retrieval import answered_hits
+    from packages.meter.savings import meter_state, record_context_savings
 
-    assert answered_hits(hits, "Does the billing client include a retry?") == hits
+    assert answered_hits(hits, query) == []
+    before = meter_state()["tokens_saved"]
+    record_context_savings(context_text="snippet " * 400, files_count=2, insufficient=True)
+    assert meter_state()["tokens_saved"] == before
+
+
+def test_trust_at_exact_threshold_abstains():
+    r = assess_evidence(
+        [FakeScored(score=0.5, trust_score=0.40, reasons=["keyword 'auth'"])],
+        "auth",
+    )
+    assert r["insufficient_evidence"] is True
+    assert "evidence threshold" in r["evidence_note"]
+
+
+def test_trust_at_exact_sufficient_boundary_abstains():
+    r = assess_evidence(
+        [FakeScored(score=0.8, trust_score=0.55, reasons=["keyword 'auth'"])],
+        "auth",
+    )
+    assert r["insufficient_evidence"] is True

@@ -33,6 +33,19 @@ def test_meter_coverage_stays_null_until_set(tmp_path, monkeypatch):
     assert isinstance(state["session_id"], str) and state["session_id"]
 
 
+def test_concurrent_updates_keep_the_total(tmp_path, monkeypatch):
+    from concurrent.futures import ProcessPoolExecutor
+
+    from packages.meter.savings import meter_state, record_many
+
+    path = tmp_path / "meter.json"
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(path))
+    workers, each = 8, 100
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(record_many, [str(path)] * workers, [each] * workers))
+    assert meter_state()["tokens_saved"] == workers * each
+
+
 def test_estimate_is_zero_when_abstaining():
     assert estimate_tokens_saved("some context", 3, True) == 0
     assert estimate_tokens_saved("abcd" * 10, 1, False) == 1190

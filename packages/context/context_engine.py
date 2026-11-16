@@ -251,10 +251,13 @@ class ContextAssembler:
         # Get relevant memories/knowledge (trust-filtered)
         scored = self._search_scored(project_id, task, memory_store=self.memory_store, limit=max_knowledge_items)
         evidence = self._assess_evidence(scored, task)
-        relevant_knowledge = self._scored_to_knowledge(scored)
-        
-        # Get relevant files (placeholder - would integrate with file system)
-        relevant_files = self._get_relevant_files(project_id, task, max_files)
+        insufficient = bool(evidence.get("insufficient_evidence"))
+        if insufficient:
+            relevant_knowledge = []
+            relevant_files = []
+        else:
+            relevant_knowledge = self._scored_to_knowledge(scored)
+            relevant_files = self._get_relevant_files(project_id, task, max_files)
         
         # Extract decisions from knowledge
         relevant_decisions = [
@@ -265,8 +268,8 @@ class ContextAssembler:
         # Get current state
         current_state = self._get_current_state(project_id)
         
-        # Get relevant memory (general memories)
-        relevant_memory = self._get_relevant_memory(project_id, task, 5)
+        # Get relevant memory (general memories). An abstention has no file list.
+        relevant_memory = [] if insufficient else self._get_relevant_memory(project_id, task, 5)
         
         # Identify constraints
         constraints = self._identify_constraints(relevant_knowledge, task)
@@ -300,7 +303,7 @@ class ContextAssembler:
             constraints=constraints,
             created_at=datetime.now().isoformat(),
             estimated_tokens=estimated_tokens,
-            insufficient_evidence=evidence.get("insufficient_evidence", False),
+            insufficient_evidence=insufficient,
             evidence_note=evidence.get("evidence_note", ""),
         )
         

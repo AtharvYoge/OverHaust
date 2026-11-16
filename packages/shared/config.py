@@ -227,19 +227,20 @@ def get_non_core_penalty() -> float:
 def get_abstention_threshold() -> float:
     """Trust score below which retrieval abstains.
 
-    ``OVERHAUST_ABSTENTION_THRESHOLD`` defaults to 0.40. A top result under
-    this trust score returns ``insufficient_evidence`` and no file list.
-    The same threshold is the quality ceiling for a flat general-retrieval
-    list: two or more hits, no subject in the symbol or path, and a top-1
-    vs top-2 gap under ``OVERHAUST_ABSTENTION_GAP`` (default 0.25).
+    ``OVERHAUST_ABSTENTION_THRESHOLD`` defaults to 0.40. A top result at or
+    below this trust score returns ``insufficient_evidence`` and no file
+    list. Trust of exactly 0.55, the old sufficient-score boundary, also
+    abstains. The same threshold is the quality ceiling for a flat
+    general-retrieval list: two or more hits, subject agreement at or below
+    0.55 (no symbol match), and a top-1 vs top-2 gap at or below
+    ``OVERHAUST_ABSTENTION_GAP`` (default 0.25).
 
     Classified ``negative_or_unrecognized`` questions, and absence questions
     (``does … include``, ``built-in``, ``is there a``) whose top hit does
-    not name the subject, abstain unless evidence quality reaches
-    ``OVERHAUST_ABSTENTION_STRONG_QUALITY`` (default 0.70). A path or symbol
-    match on an absence question stays answered, with a low-confidence note
-    when the match is only partial. Trust between 0.40 and 0.55 stays in
-    context with a low-confidence note.
+    not name the subject in the symbol, abstain unless evidence quality
+    reaches ``OVERHAUST_ABSTENTION_STRONG_QUALITY`` (default 0.70). A path-only
+    match scores 0.55 and abstains with that absence question. Trust above
+    0.40 and below 0.55 stays in context with a low-confidence note.
     """
     value = _float_env("OVERHAUST_ABSTENTION_THRESHOLD", 0.40)
     if value < 0 or value > 1:

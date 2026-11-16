@@ -13,6 +13,11 @@ def entitlements_path() -> Path:
     override = os.environ.get("OVERHAUST_ENTITLEMENTS_PATH", "").strip()
     if override:
         return Path(override).expanduser()
+    # Pytest sets this before collection so a missing override cannot claim
+    # the user's free-project slot.
+    under_test = os.environ.get("OVERHAUST_PYTEST_ENTITLEMENTS_PATH", "").strip()
+    if under_test and os.environ.get("PYTEST_CURRENT_TEST"):
+        return Path(under_test)
     return Path.home() / ".overhaust" / "entitlements.json"
 
 

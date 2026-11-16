@@ -9,14 +9,16 @@ The stored payload is::
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+import tempfile
 import threading
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 _BASELINE_TOKENS_PER_FILE = 1200
 _HTML = Path(__file__).with_name("meter.html")
@@ -76,34 +78,70 @@ def _read() -> Dict[str, Any]:
     return _normalize(loaded)
 
 
-def _write(state: Dict[str, Any]) -> None:
+def _atomic_write(state: Dict[str, Any]) -> None:
+    """Write the meter via a temp file in the same directory, then rename."""
     path = meter_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(_normalize(state)), encoding="utf-8")
+    payload = json.dumps(_normalize(state))
+    fd, tmp_name = tempfile.mkstemp(prefix=".meter-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _mutate(update: Callable[[Dict[str, Any]], Dict[str, Any]]) -> Dict[str, Any]:
+    """Read-modify-write under an exclusive lock so processes cannot drop counts."""
+    path = meter_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(path.name + ".lock")
+    with open(lock_path, "a+", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            state = _read()
+            state = update(state)
+            _atomic_write(state)
+            return _normalize(state)
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 def meter_state() -> Dict[str, Any]:
     """Return the session payload, creating it on first read."""
-    path = meter_path()
-    if path.is_file():
+    if meter_path().is_file():
         return _read()
-    state = _blank()
-    _write(state)
-    return state
+    return _mutate(lambda state: state)
 
 
 def record_savings(tokens: int, gold_coverage: Optional[bool] = None) -> Dict[str, Any]:
     """Add ``tokens`` to this session. ``gold_coverage`` replaces the last flag."""
-    state = meter_state()
     try:
         delta = int(tokens)
     except (TypeError, ValueError):
         delta = 0
-    state["tokens_saved"] = max(0, int(state["tokens_saved"]) + max(0, delta))
-    if gold_coverage is not None:
-        state["gold_coverage"] = bool(gold_coverage)
-    _write(state)
-    return _normalize(state)
+
+    def update(state: Dict[str, Any]) -> Dict[str, Any]:
+        state["tokens_saved"] = max(0, int(state["tokens_saved"]) + max(0, delta))
+        if gold_coverage is not None:
+            state["gold_coverage"] = bool(gold_coverage)
+        return state
+
+    return _mutate(update)
+
+
+def record_many(path: str, times: int, amount: int = 1) -> None:
+    """Add ``amount`` ``times`` times. Used by the concurrent-process test."""
+    os.environ["OVERHAUST_METER_PATH"] = path
+    for _ in range(int(times)):
+        record_savings(amount)
 
 
 def record_context_savings(*, context_text: str, files_count: int, insufficient: bool) -> Dict[str, Any]:

@@ -1,8 +1,22 @@
 """Pytest fixtures — keep embeddings off unless test is marked @pytest.mark.embeddings."""
 import os
+import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
+
+# Set before test modules import OverHaust. Module-scoped fixtures run before
+# the function fixture below and would otherwise write ~/.overhaust/entitlements.json.
+_PYTEST_ENTITLEMENTS = Path(tempfile.mkdtemp(prefix="overhaust-pytest-entitlements-")) / "entitlements.json"
+_PYTEST_METER = Path(tempfile.mkdtemp(prefix="overhaust-pytest-meter-")) / "meter.json"
+os.environ["OVERHAUST_ENTITLEMENTS_PATH"] = str(_PYTEST_ENTITLEMENTS)
+os.environ["OVERHAUST_PYTEST_ENTITLEMENTS_PATH"] = str(_PYTEST_ENTITLEMENTS)
+os.environ["OVERHAUST_METER_PATH"] = str(_PYTEST_METER)
+
+from packages.licensing.entitlements import activate_pro
+
+activate_pro(datetime.now(timezone.utc) + timedelta(days=3650), _PYTEST_ENTITLEMENTS)
 
 
 @pytest.fixture(autouse=True)

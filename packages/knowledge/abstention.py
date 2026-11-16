@@ -484,7 +484,8 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
     agreement = subject_agreement(query, path=path, symbol=symbol)
     structural = classify_structural_intent(query)
     absence = bool(_ABSENCE_QUERY.search(query or ""))
-    unmatched = agreement < _NO_SUBJECT_AGREEMENT and quality < strong
+    # 0.55 is the path-only agreement bucket. `<` let that exact score through.
+    unmatched = agreement <= _NO_SUBJECT_AGREEMENT and quality < strong
     if structural == "negative_or_unrecognized" and quality < strong:
         return _unmatched_note()
     if structural == "general_retrieval" and absence and unmatched:
@@ -492,13 +493,13 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
     if (
         structural == "general_retrieval"
         and not absence
-        and agreement < _NO_SUBJECT_AGREEMENT
+        and agreement <= _NO_SUBJECT_AGREEMENT
         and quality < threshold
         and len(scored_trusted) >= 2
-        and _relative_gap(scored_trusted) < get_abstention_gap()
+        and _relative_gap(scored_trusted) <= get_abstention_gap()
     ):
         return _unmatched_note()
-    if trust < threshold:
+    if trust <= threshold or abs(float(trust) - TRUST_SUFFICIENT) <= 1e-9:
         return {
             "insufficient_evidence": True,
             "evidence_note": (
