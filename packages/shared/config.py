@@ -225,14 +225,21 @@ def get_non_core_penalty() -> float:
 
 
 def get_abstention_threshold() -> float:
-    """Evidence quality below which retrieval abstains.
+    """Trust score below which retrieval abstains.
 
     ``OVERHAUST_ABSTENTION_THRESHOLD`` defaults to 0.40. A top result under
-    this trust score returns ``insufficient_evidence`` instead of a ranked
-    answer. Queries classified ``negative_or_unrecognized`` also abstain
-    unless evidence quality reaches ``OVERHAUST_ABSTENTION_STRONG_QUALITY``
-    (default 0.70). Scores between the abstention threshold and 0.55 stay
-    in context with a low-confidence note.
+    this trust score returns ``insufficient_evidence`` and no file list.
+    The same threshold is the quality ceiling for a flat general-retrieval
+    list: two or more hits, no subject in the symbol or path, and a top-1
+    vs top-2 gap under ``OVERHAUST_ABSTENTION_GAP`` (default 0.25).
+
+    Classified ``negative_or_unrecognized`` questions, and absence questions
+    (``does … include``, ``built-in``, ``is there a``) whose top hit does
+    not name the subject, abstain unless evidence quality reaches
+    ``OVERHAUST_ABSTENTION_STRONG_QUALITY`` (default 0.70). A path or symbol
+    match on an absence question stays answered, with a low-confidence note
+    when the match is only partial. Trust between 0.40 and 0.55 stays in
+    context with a low-confidence note.
     """
     value = _float_env("OVERHAUST_ABSTENTION_THRESHOLD", 0.40)
     if value < 0 or value > 1:
@@ -241,13 +248,27 @@ def get_abstention_threshold() -> float:
 
 
 def get_abstention_strong_quality() -> float:
-    """Evidence quality that lets a negative query stay answered.
+    """Evidence quality that lets a negative or absence query stay answered.
 
     ``OVERHAUST_ABSTENTION_STRONG_QUALITY`` defaults to 0.70.
     """
     value = _float_env("OVERHAUST_ABSTENTION_STRONG_QUALITY", 0.70)
     if value < 0 or value > 1:
         return 0.70
+    return value
+
+
+def get_abstention_gap() -> float:
+    """Largest top-1 vs top-2 relative gap that still counts as a flat list.
+
+    ``OVERHAUST_ABSTENTION_GAP`` defaults to 0.25. Used only for
+    general-retrieval hits that do not name the subject. A single hit has
+    gap 1 and is not abstained by this signal. Values outside 0–1 fall
+    back to 0.25.
+    """
+    value = _float_env("OVERHAUST_ABSTENTION_GAP", 0.25)
+    if value < 0 or value > 1:
+        return 0.25
     return value
 
 

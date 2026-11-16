@@ -155,6 +155,11 @@ TOOL_DEFS = [
         },
     ),
     types.Tool(
+        name="overhaust_meter",
+        description="Session savings meter: tokens_saved, gold_coverage, and session_id.",
+        input_schema={"type": "object", "properties": {}, "required": []},
+    ),
+    types.Tool(
         name="overhaust_status",
         description="Show whether the free project is used, whether Pro is active, and whether the given workspace is allowed. Requires root_path.",
         input_schema={
@@ -362,6 +367,11 @@ class OverhaustMCPServer:
         except ValueError as e:
             return _err(str(e))
         return _ok(response.to_mcp_payload())
+
+    def _tool_overhaust_meter(self, args: Dict[str, Any]):
+        from packages.meter.savings import meter_state
+
+        return _ok(meter_state())
 
     def _tool_overhaust_status(self, args: Dict[str, Any]):
         from packages.licensing.entitlements import license_status

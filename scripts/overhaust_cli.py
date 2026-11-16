@@ -6,6 +6,7 @@ OverHaust unified CLI.
   overhaust status        core health + license + connected hosts
   overhaust activate      store a local Pro expiry (no payment details)
   overhaust projects      list known projects and their license state
+  overhaust meter         print the session savings meter (--watch serves it)
   overhaust integrations  list adapters and their lifecycle state
   overhaust connect       install OverHaust into detected hosts (adapter.install)
   overhaust disconnect    remove OverHaust-owned host config (adapter.uninstall)
@@ -116,6 +117,33 @@ def cmd_activate(args, mgr: IntegrationManager) -> int:
     return 0
 
 
+def cmd_meter(args, _mgr: Optional[IntegrationManager]) -> int:
+    from packages.meter.savings import meter_state, serve_meter
+
+    if args.watch or args.open:
+        try:
+            serve_meter(open_page=args.open)
+        except OSError as exc:
+            print(f"meter: {exc}", file=sys.stderr)
+            return 1
+        return 0
+    state = meter_state()
+    if args.json:
+        print(json.dumps(state))
+        return 0
+    coverage = state["gold_coverage"]
+    if coverage is True:
+        secondary = "gold file included"
+    elif coverage is False:
+        secondary = "gold file not in context"
+    else:
+        secondary = "coverage unavailable"
+    print(f"{state['tokens_saved']} est. tokens saved")
+    print(secondary)
+    print(f"session {state['session_id']}")
+    return 0
+
+
 def cmd_projects(args, mgr: IntegrationManager) -> int:
     from packages.licensing.entitlements import format_projects, load
 
@@ -208,6 +236,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     add("projects", "list known projects and license state", cmd_projects)
 
+    p_meter = add("meter", "print or serve the session savings meter", cmd_meter)
+    p_meter.add_argument("--watch", action="store_true", help="serve the local meter page")
+    p_meter.add_argument("--open", action="store_true", help="open the meter page in a browser")
+
     p_int = add("integrations", "list adapters and state", cmd_integrations)
     p_int.add_argument("-v", "--verbose", action="store_true")
 
@@ -225,7 +257,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.command in {"activate", "projects"}:
+    if args.command in {"activate", "projects", "meter"}:
         return args.fn(args, None)
     mgr = IntegrationManager(probe_emission=args.probe_emission)
     return args.fn(args, mgr)

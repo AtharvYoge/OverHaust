@@ -25,6 +25,14 @@ _ASKS_WHERE_DEFINED = re.compile(
     r"\b(?:defined|definition|definitions)\b|\bwhere\s+(?:is|are)\b",
     re.I,
 )
+_ABSENCE_QUERY = re.compile(
+    r"\b(?:does|do|is|are)\b.{0,80}\b(?:include|includes|contain|contains|"
+    r"ship|ships|implement|implements|provide|provides)\b"
+    r"|\bbuilt-?in\b"
+    r"|\bis there (?:a|an|any)\b",
+    re.I,
+)
+_NO_SUBJECT_AGREEMENT = 0.55
 
 
 def _reasons(hit: Any) -> List[str]:
@@ -376,14 +384,19 @@ def _coverage_note(query: str, scored: List[Any]) -> str:
     return ""
 
 
-def _hit_evidence_quality(hit: Any, query: str, evidence_quality) -> float:
-    """Quality of the top hit, including hits that are not index records."""
+def _hit_path_symbol(hit: Any) -> tuple:
     meta: Dict[str, Any] = {}
     memory = getattr(hit, "memory", None)
     if isinstance(memory, dict):
         meta = memory.get("metadata") or {}
     path = meta.get("file_path") or meta.get("source_ref") or getattr(hit, "path", "") or ""
     symbol = meta.get("symbol_name") or getattr(hit, "symbol", "") or ""
+    return str(path), str(symbol)
+
+
+def _hit_evidence_quality(hit: Any, query: str, evidence_quality) -> float:
+    """Quality of the top hit, including hits that are not index records."""
+    path, symbol = _hit_path_symbol(hit)
     return evidence_quality(
         query,
         path=path,
@@ -391,6 +404,27 @@ def _hit_evidence_quality(hit: Any, query: str, evidence_quality) -> float:
         reasons=_reasons(hit),
         score=float(getattr(hit, "score", 0) or 0),
     )
+
+
+def _relative_gap(scored: List[Any]) -> float:
+    """1 when there is no second hit. Otherwise (top − next) / top."""
+    if len(scored) < 2:
+        return 1.0
+    top = float(getattr(scored[0], "score", 0) or 0)
+    nxt = float(getattr(scored[1], "score", 0) or 0)
+    if top <= 0:
+        return 0.0
+    return (top - nxt) / top
+
+
+def _unmatched_note() -> Dict[str, Any]:
+    return {
+        "insufficient_evidence": True,
+        "evidence_note": (
+            "Needs more information — the question does not match a structure "
+            "in this repository."
+        ),
+    }
 
 
 def _partial(note: str) -> Dict[str, Any]:
@@ -432,20 +466,38 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
             "evidence_note": "Needs more information — nothing relevant was found in project memory.",
         }
 
-    from packages.retrieval.index_ranking import classify_structural_intent, evidence_quality
-    from packages.shared.config import get_abstention_strong_quality, get_abstention_threshold
+    from packages.retrieval.index_ranking import (
+        classify_structural_intent,
+        evidence_quality,
+        subject_agreement,
+    )
+    from packages.shared.config import (
+        get_abstention_gap,
+        get_abstention_strong_quality,
+        get_abstention_threshold,
+    )
 
     threshold = get_abstention_threshold()
+    strong = get_abstention_strong_quality()
+    path, symbol = _hit_path_symbol(top)
     quality = _hit_evidence_quality(top, query, evidence_quality)
+    agreement = subject_agreement(query, path=path, symbol=symbol)
     structural = classify_structural_intent(query)
-    if structural == "negative_or_unrecognized" and quality < get_abstention_strong_quality():
-        return {
-            "insufficient_evidence": True,
-            "evidence_note": (
-                "Needs more information — the question does not match a structure "
-                "in this repository."
-            ),
-        }
+    absence = bool(_ABSENCE_QUERY.search(query or ""))
+    unmatched = agreement < _NO_SUBJECT_AGREEMENT and quality < strong
+    if structural == "negative_or_unrecognized" and quality < strong:
+        return _unmatched_note()
+    if structural == "general_retrieval" and absence and unmatched:
+        return _unmatched_note()
+    if (
+        structural == "general_retrieval"
+        and not absence
+        and agreement < _NO_SUBJECT_AGREEMENT
+        and quality < threshold
+        and len(scored_trusted) >= 2
+        and _relative_gap(scored_trusted) < get_abstention_gap()
+    ):
+        return _unmatched_note()
     if trust < threshold:
         return {
             "insufficient_evidence": True,

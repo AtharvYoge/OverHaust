@@ -161,7 +161,16 @@ def search_project_knowledge(
         project_id, query, memory_store=memory_store, engine=engine, limit=limit
     )
     scored = apply_trust(scored, query)
-    return format_scored_results(scored)
+    return format_scored_results(answered_hits(scored, query))
+
+
+def answered_hits(scored: List[Any], query: str) -> List[Any]:
+    """Drop the file list when abstention says the evidence is insufficient."""
+    from packages.knowledge.abstention import assess_evidence
+
+    if assess_evidence(scored, query).get("insufficient_evidence"):
+        return []
+    return scored
 
 
 def search_project_knowledge_scored(

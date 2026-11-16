@@ -343,3 +343,39 @@ def test_strong_positive_does_not_abstain():
     )
     assert r["insufficient_evidence"] is False
     assert r["evidence_note"] == ""
+
+
+def test_absence_query_abstains_and_drops_the_file_list():
+    hits = [
+        _hit(4.2, ["keyword 'include'"], path="src/theme.ts", symbol="Theme"),
+        _hit(4.0, ["keyword 'operator'"], path="docs/deploy.md", symbol="notes"),
+    ]
+    query = "Does Nextra include a Kubernetes operator?"
+    assessment = assess_evidence(hits, query)
+    assert assessment["insufficient_evidence"] is True
+    assert "does not match" in assessment["evidence_note"]
+    from packages.context.retrieval import answered_hits
+
+    assert answered_hits(hits, query) == []
+
+
+def test_flat_unrecognized_list_abstains():
+    hits = [
+        _hit(2.0, ["keyword 'billing'"], path="src/theme.ts", symbol="Theme"),
+        _hit(1.9, ["keyword 'webhook'"], path="docs/readme.md", symbol="notes"),
+    ]
+    assessment = assess_evidence(hits, "Where is the billing webhook?")
+    assert assessment["insufficient_evidence"] is True
+
+
+def test_borderline_path_match_keeps_a_low_confidence_note():
+    hits = [
+        _hit(3.4, ["keyword 'billing'"], path="src/billing/client.ts", symbol="load"),
+        _hit(3.1, ["keyword 'retry'"], path="src/billing/client.ts", symbol="save"),
+    ]
+    assessment = assess_evidence(hits, "Does the billing client include a retry?")
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"].startswith("Low confidence")
+    from packages.context.retrieval import answered_hits
+
+    assert answered_hits(hits, "Does the billing client include a retry?") == hits

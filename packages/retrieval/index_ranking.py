@@ -585,6 +585,25 @@ def is_non_core_path(path: str, query: str = "", structural: str = "") -> bool:
     return False
 
 
+def subject_agreement(query: str, *, path: str = "", symbol: str = "") -> float:
+    """How well the top hit names the question's subject.
+
+    1.0 when a subject is in the symbol, 0.55 when it is only in the path,
+    0.1 when the hit does not name the subject, and 0.6 when the question
+    has no subject to check.
+    """
+    subjects = [word.lower() for word in subject_identifiers(query) if len(word) >= 3]
+    symbol_low = (symbol or "").lower()
+    path_low = (path or "").lower()
+    if not subjects:
+        return 0.6
+    if any(subject in symbol_low for subject in subjects):
+        return 1.0
+    if any(subject in path_low for subject in subjects):
+        return 0.55
+    return 0.1
+
+
 def evidence_quality(
     query: str,
     *,
@@ -604,18 +623,7 @@ def evidence_quality(
         if low.startswith(("keyword", "symbol", "path", "anchor", "exact", "config")):
             supporting += 1
     signal = min(1.0, 0.2 + 0.2 * supporting)
-    subjects = [word.lower() for word in subject_identifiers(query) if len(word) >= 3]
-    symbol_low = (symbol or "").lower()
-    path_low = (path or "").lower()
-    if subjects:
-        if any(subject in symbol_low for subject in subjects):
-            agreement = 1.0
-        elif any(subject in path_low for subject in subjects):
-            agreement = 0.55
-        else:
-            agreement = 0.1
-    else:
-        agreement = 0.6
+    agreement = subject_agreement(query, path=path, symbol=symbol)
     raw = float(score or 0.0)
     relevance = raw if raw <= 1.0 else min(1.0, raw / 8.0)
     structural = classify_structural_intent(query)

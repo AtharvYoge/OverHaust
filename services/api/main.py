@@ -120,6 +120,13 @@ async def root():
         "docs": "/docs"
     }
 
+@app.get("/api/v1/meter")
+async def savings_meter():
+    """Session savings: tokens_saved, gold_coverage, session_id."""
+    from packages.meter.savings import meter_state
+
+    return meter_state()
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""

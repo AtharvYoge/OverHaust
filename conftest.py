@@ -31,4 +31,6 @@ def isolated_entitlements(tmp_path_factory, monkeypatch):
     from packages.licensing.entitlements import activate_pro
 
     activate_pro(datetime.now(timezone.utc) + timedelta(days=3650))
+    meter = tmp_path_factory.mktemp("meter") / "meter.json"
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(meter))
     yield path

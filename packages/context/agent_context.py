@@ -1177,4 +1177,14 @@ def assemble_agent_context(
 
     serialized = json.dumps(response.to_dict(), default=str)
     response.metrics.response_bytes = len(serialized.encode("utf-8"))
+    try:
+        from packages.meter.savings import record_context_savings
+
+        record_context_savings(
+            context_text=response.context,
+            files_count=response.metrics.files_count,
+            insufficient=response.insufficient_evidence,
+        )
+    except Exception:
+        pass
     return response
