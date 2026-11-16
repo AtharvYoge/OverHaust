@@ -1,0 +1,386 @@
+[
+  {
+    "id": "NEXTRA-001",
+    "repo": "shuding/nextra",
+    "question": "Where does a Next.js config opt into Nextra?",
+    "intent": "application_entry"
+  },
+  {
+    "id": "NEXTRA-002",
+    "repo": "shuding/nextra",
+    "question": "What does nextra() do with its config object before it returns the Next.js wrapper?",
+    "intent": "entry_effect"
+  },
+  {
+    "id": "NEXTRA-003",
+    "repo": "shuding/nextra",
+    "question": "Where is NextraConfigSchema defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "NEXTRA-004",
+    "repo": "shuding/nextra",
+    "question": "Where is compileMdx defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "NEXTRA-005",
+    "repo": "shuding/nextra",
+    "question": "How does a Markdown page become JavaScript after Nextra is enabled?",
+    "intent": "execution_flow"
+  },
+  {
+    "id": "NEXTRA-006",
+    "repo": "shuding/nextra",
+    "question": "Which options does the Nextra config schema accept for copy buttons, search, and static images?",
+    "intent": "data_schema"
+  },
+  {
+    "id": "NEXTRA-007",
+    "repo": "shuding/nextra",
+    "question": "Does Nextra include a Kubernetes operator that reconciles cluster resources?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "NEXTRA-008",
+    "repo": "shuding/nextra",
+    "question": "Does Nextra include a built-in SMTP mail transfer agent?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "TEXTUAL-001",
+    "repo": "Textualize/textual",
+    "question": "Where does python -m textual start?",
+    "intent": "application_entry"
+  },
+  {
+    "id": "TEXTUAL-002",
+    "repo": "Textualize/textual",
+    "question": "What does App.run do when an application starts?",
+    "intent": "entry_effect"
+  },
+  {
+    "id": "TEXTUAL-003",
+    "repo": "Textualize/textual",
+    "question": "Where is the App class defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "TEXTUAL-004",
+    "repo": "Textualize/textual",
+    "question": "Where is the Widget class defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "TEXTUAL-005",
+    "repo": "Textualize/textual",
+    "question": "How does a message posted on a widget get processed?",
+    "intent": "execution_flow"
+  },
+  {
+    "id": "TEXTUAL-006",
+    "repo": "Textualize/textual",
+    "question": "How is a Textual application structured?",
+    "intent": "architecture_overview"
+  },
+  {
+    "id": "TEXTUAL-007",
+    "repo": "Textualize/textual",
+    "question": "Does Textual include a Vulkan GPU renderer?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "TEXTUAL-008",
+    "repo": "Textualize/textual",
+    "question": "Does Textual include a SQL database engine?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "POCKETBASE-001",
+    "repo": "pocketbase/pocketbase",
+    "question": "Where does a PocketBase process register its default commands and start executing them?",
+    "intent": "application_entry"
+  },
+  {
+    "id": "POCKETBASE-002",
+    "repo": "pocketbase/pocketbase",
+    "question": "What does the serve command do after PocketBase.Start registers it?",
+    "intent": "entry_effect"
+  },
+  {
+    "id": "POCKETBASE-003",
+    "repo": "pocketbase/pocketbase",
+    "question": "Where is the Collection type defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "POCKETBASE-004",
+    "repo": "pocketbase/pocketbase",
+    "question": "Where is the Record type defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "POCKETBASE-005",
+    "repo": "pocketbase/pocketbase",
+    "question": "How does the serve command reach a running HTTP router?",
+    "intent": "execution_flow"
+  },
+  {
+    "id": "POCKETBASE-006",
+    "repo": "pocketbase/pocketbase",
+    "question": "What data model does PocketBase use for tables and rows?",
+    "intent": "data_schema"
+  },
+  {
+    "id": "POCKETBASE-007",
+    "repo": "pocketbase/pocketbase",
+    "question": "Does PocketBase include a CUDA kernel compiler?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "POCKETBASE-008",
+    "repo": "pocketbase/pocketbase",
+    "question": "Does PocketBase include a Fortran compiler?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "CLAP-001",
+    "repo": "clap-rs/clap",
+    "question": "Where does Clap start reading the process arguments?",
+    "intent": "application_entry"
+  },
+  {
+    "id": "CLAP-002",
+    "repo": "clap-rs/clap",
+    "question": "What does try_get_matches_from_mut do with the argument iterator?",
+    "intent": "entry_effect"
+  },
+  {
+    "id": "CLAP-003",
+    "repo": "clap-rs/clap",
+    "question": "Where is the Command struct defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "CLAP-004",
+    "repo": "clap-rs/clap",
+    "question": "Where is the Parser derive macro defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "CLAP-005",
+    "repo": "clap-rs/clap",
+    "question": "How does Command::try_get_matches reach the argument-parsing loop?",
+    "intent": "execution_flow"
+  },
+  {
+    "id": "CLAP-006",
+    "repo": "clap-rs/clap",
+    "question": "How is the public clap crate assembled from its crates?",
+    "intent": "architecture_overview"
+  },
+  {
+    "id": "CLAP-007",
+    "repo": "clap-rs/clap",
+    "question": "Does Clap include a built-in HTTP server?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "CLAP-008",
+    "repo": "clap-rs/clap",
+    "question": "Does Clap include a Vulkan GPU runtime?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "DROPWIZARD-001",
+    "repo": "dropwizard/dropwizard",
+    "question": "Where does a Dropwizard application start from its main method?",
+    "intent": "application_entry"
+  },
+  {
+    "id": "DROPWIZARD-002",
+    "repo": "dropwizard/dropwizard",
+    "question": "Which commands does Application.run register before the CLI starts?",
+    "intent": "entry_effect"
+  },
+  {
+    "id": "DROPWIZARD-003",
+    "repo": "dropwizard/dropwizard",
+    "question": "Where is the Configuration class defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "DROPWIZARD-004",
+    "repo": "dropwizard/dropwizard",
+    "question": "Where is the Environment class defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "DROPWIZARD-005",
+    "repo": "dropwizard/dropwizard",
+    "question": "How does the server command start the HTTP server?",
+    "intent": "execution_flow"
+  },
+  {
+    "id": "DROPWIZARD-006",
+    "repo": "dropwizard/dropwizard",
+    "question": "What sections does the base Dropwizard Configuration object contain?",
+    "intent": "data_schema"
+  },
+  {
+    "id": "DROPWIZARD-007",
+    "repo": "dropwizard/dropwizard",
+    "question": "Does Dropwizard include a Solidity smart-contract compiler?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "DROPWIZARD-008",
+    "repo": "dropwizard/dropwizard",
+    "question": "Does Dropwizard include a Vulkan renderer?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "POLLY-001",
+    "repo": "App-vNext/Polly",
+    "question": "Where do you build a Polly resilience pipeline?",
+    "intent": "application_entry"
+  },
+  {
+    "id": "POLLY-002",
+    "repo": "App-vNext/Polly",
+    "question": "What does AddRetry do to a ResiliencePipelineBuilder?",
+    "intent": "entry_effect"
+  },
+  {
+    "id": "POLLY-003",
+    "repo": "App-vNext/Polly",
+    "question": "Where is RetryStrategyOptions defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "POLLY-004",
+    "repo": "App-vNext/Polly",
+    "question": "Where is CircuitBreakerStrategyOptions<TResult> defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "POLLY-005",
+    "repo": "App-vNext/Polly",
+    "question": "How does a retry strategy become part of an executable pipeline?",
+    "intent": "execution_flow"
+  },
+  {
+    "id": "POLLY-006",
+    "repo": "App-vNext/Polly",
+    "question": "Which fields control when a Polly circuit breaker opens?",
+    "intent": "data_schema"
+  },
+  {
+    "id": "POLLY-007",
+    "repo": "App-vNext/Polly",
+    "question": "Does Polly include a built-in SMTP client?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "POLLY-008",
+    "repo": "App-vNext/Polly",
+    "question": "Does Polly include a game-physics engine?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "BLOC-001",
+    "repo": "felangel/bloc",
+    "question": "Where does a Bloc receive a new event?",
+    "intent": "application_entry"
+  },
+  {
+    "id": "BLOC-002",
+    "repo": "felangel/bloc",
+    "question": "What does Bloc.add do with an event after the handler check?",
+    "intent": "entry_effect"
+  },
+  {
+    "id": "BLOC-003",
+    "repo": "felangel/bloc",
+    "question": "Where is the Bloc class defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "BLOC-004",
+    "repo": "felangel/bloc",
+    "question": "Where is BlocObserver defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "BLOC-005",
+    "repo": "felangel/bloc",
+    "question": "How does an added event reach the BlocObserver?",
+    "intent": "execution_flow"
+  },
+  {
+    "id": "BLOC-006",
+    "repo": "felangel/bloc",
+    "question": "How does a Bloc turn events into state?",
+    "intent": "architecture_overview"
+  },
+  {
+    "id": "BLOC-007",
+    "repo": "felangel/bloc",
+    "question": "Does bloc include a JDBC database driver?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "BLOC-008",
+    "repo": "felangel/bloc",
+    "question": "Does bloc include a Kubernetes controller?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "JEKYLL-001",
+    "repo": "jekyll/jekyll",
+    "question": "Where does the jekyll executable start?",
+    "intent": "application_entry"
+  },
+  {
+    "id": "JEKYLL-002",
+    "repo": "jekyll/jekyll",
+    "question": "What does the jekyll build command do with the site?",
+    "intent": "entry_effect"
+  },
+  {
+    "id": "JEKYLL-003",
+    "repo": "jekyll/jekyll",
+    "question": "Where is Jekyll::Site defined, and what does Site#process do?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "JEKYLL-004",
+    "repo": "jekyll/jekyll",
+    "question": "Where is Jekyll::Converter defined?",
+    "intent": "symbol_definition"
+  },
+  {
+    "id": "JEKYLL-005",
+    "repo": "jekyll/jekyll",
+    "question": "How does jekyll build reach Site#process?",
+    "intent": "execution_flow"
+  },
+  {
+    "id": "JEKYLL-006",
+    "repo": "jekyll/jekyll",
+    "question": "How is a Jekyll site build organized?",
+    "intent": "architecture_overview"
+  },
+  {
+    "id": "JEKYLL-007",
+    "repo": "jekyll/jekyll",
+    "question": "Does Jekyll include a CUDA kernel compiler?",
+    "intent": "negative_or_unrecognized"
+  },
+  {
+    "id": "JEKYLL-008",
+    "repo": "jekyll/jekyll",
+    "question": "Does Jekyll include a Kubernetes controller?",
+    "intent": "negative_or_unrecognized"
+  }
+]

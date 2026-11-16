@@ -3,7 +3,7 @@
 One Python file per competitor. Suggested names:
 
 - `supermemory_adapter.py` for supermemory.ai (written)
-- `graphify_adapter.py` for graphify
+- `graphify_adapter.py` for graphify (written)
 
 ## Why supermemory is first
 
@@ -13,7 +13,11 @@ The namespace defaults to the question's repository name (`shuding/nextra` becom
 
 The local checkout is still required. Supermemory searches the namespace, not the checkout itself, so the repository must already have been ingested into that namespace. The adapter checks that `repo_path` is a directory and rewrites absolute file paths from the response so they are relative to that checkout. A missing key, a missing directory, an HTTP error, or an empty result list returns `abstained: true` and does not raise.
 
-Graphify's local `graphify query` command is a closer fit for an unindexed checkout. It stays unwritten until this supermemory adapter has been run.
+## Why graphify is second
+
+Graphify's open-source CLI (`graphify`, PyPI package `graphifyy`) queries a local code graph. `graphify query` reads `graphify-out/graph.json` and does not call an LLM or need an API key. The adapter uses that command. `GRAPHIFY_BIN` selects the executable and `GRAPHIFY_QUERY_BUDGET` sets the token cap (default 800).
+
+If the checkout has no graph yet, the adapter runs `graphify extract <repo_path> --code-only` once and then queries it. Node lines look like `NODE Client [src=httpx/_client.py loc=L594 ...]`. Those `src=` paths are the ranked file list. Query does not report a relevance float, so `score` stays null. Exit code 4, a missing CLI, or a failed extract returns `abstained: true`.
 
 The file must define one function:
 

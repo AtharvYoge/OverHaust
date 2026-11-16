@@ -11,7 +11,7 @@ Start with these two. Add a row when another tool is ready.
 | Name | How it is reached | Adapter |
 | --- | --- | --- |
 | supermemory.ai | Public HTTP `POST /ns/{namespace}/search` with `SUPERMEMORY_API_KEY` | `adapters/supermemory_adapter.py` |
-| graphify | Its public or local interface only | `adapters/graphify_adapter.py` (not written yet) |
+| graphify | Local CLI `graphify query` (code-only extract, no API key) | `adapters/graphify_adapter.py` |
 | _placeholder_ | Public or local interface only | `adapters/<name>_adapter.py` |
 | _placeholder_ | Public or local interface only | `adapters/<name>_adapter.py` |
 
@@ -39,6 +39,15 @@ python benchmarks/competitors/run_template.py \
   --repos-root /path/to/cloned/repos
 ```
 
-A checkout is found as `<repos-root>/<owner>/<name>`, then `<repos-root>/<name>`. `--root shuding/nextra=/absolute/path/to/nextra` still overrides one repository. The script writes one JSON file per question under `benchmarks/competitors/results/supermemory/`. It does not clone repositories, upload them, or contain an API key.
+A checkout is found as `<repos-root>/<owner>/<name>`, then `<repos-root>/<name>`. `--root shuding/nextra=/absolute/path/to/nextra` still overrides one repository. The script writes one JSON file per question under `benchmarks/competitors/results/<adapter>/`. It does not clone repositories, upload them, or contain an API key.
+
+The same runner loads Graphify by name. Code-only query needs the `graphify` command and no key:
+
+```bash
+python benchmarks/competitors/run_template.py \
+  --adapter graphify \
+  --questions benchmarks/open/questions.json \
+  --repos-root /path/to/cloned/repos
+```
 
 Those result files are local run output. They are not part of the frozen gold.
