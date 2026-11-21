@@ -267,6 +267,15 @@ def _extract_symbols(text: str, file_path: str) -> List[Symbol]:
     return list(best.values())
 
 
+def _starts_with_shebang(path: Path) -> bool:
+    """True when the file begins with ``#!``. Reads two bytes, not the body."""
+    try:
+        with path.open("rb") as handle:
+            return handle.read(2) == b"#!"
+    except OSError:
+        return False
+
+
 def _extract_imports(text: str) -> List[str]:
     found: Set[str] = set()
     for pat in _IMPORT_PATTERNS:
@@ -333,7 +342,10 @@ class ProjectIndexer:
                     continue
                 p = Path(dirpath) / fname
                 ext = p.suffix.lower()
-                if ext not in ALLOWED_EXTENSIONS and fname not in _CONFIG_NAMES:
+                allowed = ext in ALLOWED_EXTENSIONS or fname in _CONFIG_NAMES
+                # A script with no extension is still source when it starts
+                # with a shebang. Other extension-less files stay skipped.
+                if not allowed and (ext or not _starts_with_shebang(p)):
                     continue
                 try:
                     if p.stat().st_size > MAX_FILE_SIZE:

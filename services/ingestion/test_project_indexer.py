@@ -38,6 +38,21 @@ def make_tree(root: Path):
     (root / 'binary.bin').write_bytes(b'\x00\x01\x02')  # skipped: not allowed ext
 
 
+def test_shebang_script_without_extension_is_indexed():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "exe").mkdir()
+        (root / "exe" / "jekyll").write_text("#!/usr/bin/env ruby\nputs 'hi'\n")
+        (root / "README").write_text("plain text, no shebang\n")
+        (root / "src").mkdir()
+        (root / "src" / "app.rb").write_text("class App\nend\n")
+        idx = ProjectIndexer().index_project(str(root), "proj-shebang")
+        paths = {f.path for f in idx.files}
+        assert "exe/jekyll" in paths
+        assert "src/app.rb" in paths
+        assert "README" not in paths
+
+
 def test_index_basic_tree():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

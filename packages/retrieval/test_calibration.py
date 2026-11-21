@@ -19,6 +19,26 @@ def _close(index, db, tmp):
     tmp.cleanup()
 
 
+def test_core_file_outranks_similarly_named_test_file():
+    index, db, tmp = _index({
+        "src/command.go": "package main\nfunc Command() {}\n",
+        "src/command_test.go": "package main\nfunc TestCommand() {}\n",
+        "src/LineWrapper.java": "class LineWrapper {\n  void wrap() {}\n}\n",
+        "src/LineWrapperTest.java": "class LineWrapperTest {\n  void wrap() {}\n}\n",
+    })
+    try:
+        command = "How does the command parser handle flags?"
+        hits = search_index_keyword("synth", command, index, limit=8)
+        assert _rank(hits, "src/command.go") == 0
+
+        wrapper = "How does LineWrapper wrap a line?"
+        hits = search_index_keyword("synth", wrapper, index, limit=8)
+        assert _rank(hits, "src/LineWrapper.java") == 0
+        assert _rank(hits, "src/LineWrapperTest.java") not in (None, 0)
+    finally:
+        _close(index, db, tmp)
+
+
 def test_natural_language_intents_stay_distinct():
     assert classify_structural_intent("Which file launches the program?") == "application_entry"
     assert classify_structural_intent("Where does execution begin?") == "application_entry"

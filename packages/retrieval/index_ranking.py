@@ -6,7 +6,7 @@ for architecture and code-flow queries. Applied as a relevance post-processor
 before trust — never invents evidence.
 
 Structural questions (application entry, entry effect, execution flow, and
-architecture overview) also multiply non-core paths by
+architecture overview) and general retrieval multiply non-core paths by
 ``OVERHAUST_NON_CORE_PENALTY`` (default 0.35). Non-core paths are tests,
 docs, benchmarks, fixtures, generated code, and stylesheets. Docs stay
 unpenalized on overview questions and when the question asks about
@@ -399,9 +399,10 @@ def definition_subjects(query: str) -> List[str]:
     if match and _SYMBOL_DEFINITION_QUERY.search(query or ""):
         kept = []
         for word in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", match.group(1)):
-            if word.lower() == "main" or (
-                word.lower() not in _GENERIC_SUBJECT and len(word) >= 3
-            ):
+            if word.lower() in _GENERIC_SUBJECT and word.lower() != "main":
+                continue
+            # Two-letter class names such as Ky are symbols, not noise.
+            if len(word) >= 3 or (len(word) == 2 and word[0].isupper() and word[1].isalpha()):
                 kept.append(word)
         if kept:
             return kept
@@ -531,6 +532,11 @@ def is_test_reference_path(path: str) -> bool:
         or ".spec." in name
     ):
         return True
+    # Java, Kotlin, Scala, and C# tests are often FooTest.java, not *_test.go.
+    if name.endswith((".java", ".kt", ".kts", ".scala", ".cs", ".groovy")):
+        stem = name.rsplit(".", 1)[0]
+        if re.search(r"(?:Test|Tests|IT)$", stem):
+            return True
     return any(part in {"test", "tests", "__tests__", "testing"} for part in norm.split("/")[:-1])
 
 
@@ -539,6 +545,7 @@ _NON_CORE_INTENTS = frozenset({
     "entry_effect",
     "execution_flow",
     "overview",
+    "general_retrieval",
 })
 _NON_CORE_DIRS = frozenset({
     "bench", "benches", "benchmark", "benchmarks",
@@ -552,7 +559,30 @@ def _query_targets_docs(query: str, structural: str = "") -> bool:
     """Overview questions, and questions about docs, target markdown."""
     if structural == "overview":
         return True
-    return bool(re.search(r"\b(readme|docs?|documentation|markdown)\b", query or "", re.I))
+    return bool(re.search(
+        r"\b(readme|changelog|docs?|documentation|markdown)\b",
+        query or "",
+        re.I,
+    ))
+
+
+_DOC_STEMS = frozenset({
+    "readme", "changelog", "history", "news", "changes", "authors", "contributing",
+})
+
+
+def is_documentation_path(path: str) -> bool:
+    """README, changelog, and other docs. Not a source file that happens to mention them."""
+    norm = (path or "").replace("\\", "/").lower()
+    if not norm:
+        return False
+    name = norm.rsplit("/", 1)[-1]
+    stem = name.rsplit(".", 1)[0]
+    if stem in _DOC_STEMS or name in _DOC_STEMS:
+        return True
+    if name.endswith((".md", ".markdown", ".rst")):
+        return True
+    return any(part in _DOC_DIRS for part in norm.split("/")[:-1])
 
 
 def _query_targets_style(query: str) -> bool:
@@ -574,7 +604,11 @@ def is_non_core_path(path: str, query: str = "", structural: str = "") -> bool:
         return False
     if is_test_reference_path(path) or "_test." in name or name.endswith("_test"):
         return True
-    if any(part in _DOC_DIRS for part in dirs) or name.endswith(".md"):
+    if (
+        any(part in _DOC_DIRS for part in dirs)
+        or name.endswith(".md")
+        or stem in _DOC_STEMS
+    ):
         return not _query_targets_docs(query, structural)
     if any(part in _NON_CORE_DIRS for part in dirs):
         return True
@@ -592,7 +626,10 @@ def subject_agreement(query: str, *, path: str = "", symbol: str = "") -> float:
     0.1 when the hit does not name the subject, and 0.6 when the question
     has no subject to check.
     """
-    subjects = [word.lower() for word in subject_identifiers(query) if len(word) >= 3]
+    if _SYMBOL_DEFINITION_QUERY.search(query or ""):
+        subjects = [word.lower() for word in definition_subjects(query) if len(word) >= 2]
+    else:
+        subjects = [word.lower() for word in subject_identifiers(query) if len(word) >= 3]
     symbol_low = (symbol or "").lower()
     path_low = (path or "").lower()
     if not subjects:

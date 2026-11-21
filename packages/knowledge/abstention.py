@@ -434,6 +434,59 @@ def _partial(note: str) -> Dict[str, Any]:
     }
 
 
+def _clear_symbol_match(
+    query: str,
+    path: str,
+    symbol: str,
+    agreement: float,
+    structural: str,
+) -> bool:
+    """True when an indexed file names the symbol the question asks for."""
+    if structural != "symbol_definition":
+        return False
+    from packages.retrieval.index_ranking import (
+        definition_subjects,
+        is_test_reference_path,
+    )
+
+    if is_test_reference_path(path):
+        return False
+    if symbol and agreement >= 0.99:
+        return True
+    stem = (path or "").replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+    if not stem:
+        return False
+    for subject in definition_subjects(query):
+        name = subject.lower()
+        if len(name) < 2:
+            continue
+        if stem == name or stem.endswith("_" + name):
+            return True
+    return False
+
+
+def _downgrade_documentation(
+    query: str,
+    path: str,
+    structural: str,
+    result: Dict[str, Any],
+) -> Dict[str, Any]:
+    """A README or changelog cannot be high confidence unless the question asks for docs."""
+    if result.get("insufficient_evidence"):
+        return result
+    from packages.retrieval.index_ranking import (
+        _query_targets_docs,
+        is_documentation_path,
+    )
+
+    if not is_documentation_path(path) or _query_targets_docs(query, structural):
+        return result
+    note = str(result.get("evidence_note") or "")
+    if "low confidence" in note.lower():
+        return result
+    return _partial("Low confidence — the best match is a documentation file.")
+
+
 def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any]:
     """
     Decide if retrieved evidence is sufficient for context assembly.
@@ -499,25 +552,28 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
         and _relative_gap(scored_trusted) <= get_abstention_gap()
     ):
         return _unmatched_note()
+    # A defined symbol that is actually in the index is not a borderline miss.
+    # Trust of 0.40 or 0.55 used to abstain even when the class name matched.
     if trust <= threshold or abs(float(trust) - TRUST_SUFFICIENT) <= 1e-9:
-        return {
-            "insufficient_evidence": True,
-            "evidence_note": (
-                "Needs more information — the best match is below the evidence threshold."
-            ),
-        }
+        if not _clear_symbol_match(query, path, symbol, agreement, structural):
+            return {
+                "insufficient_evidence": True,
+                "evidence_note": (
+                    "Needs more information — the best match is below the evidence threshold."
+                ),
+            }
 
     note = _coverage_note(query, scored_trusted)
     if note:
-        return _partial(note)
+        return _downgrade_documentation(query, path, structural, _partial(note))
 
     if low_trust_only:
         note = "Low confidence — only available source"
         if any("Low confidence" in r for r in getattr(top, "trust_reasons", [])):
             note = "Low confidence — only available source"
-        return _partial(note)
+        return _downgrade_documentation(query, path, structural, _partial(note))
 
-    return {
+    return _downgrade_documentation(query, path, structural, {
         "insufficient_evidence": False,
         "evidence_note": "",
-    }
+    })

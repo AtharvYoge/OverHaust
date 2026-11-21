@@ -165,6 +165,51 @@ def test_repository_symbols_alone_are_low_confidence():
     assert _label(assessment) == "low"
 
 
+def test_documentation_file_is_not_high_confidence_for_code_question():
+    assessment = assess_evidence(
+        [_hit(6.0, ["keyword 'server'", "path match"], path="README.md", symbol="")],
+        "Where is the Server class defined?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert "low confidence" in assessment["evidence_note"].lower()
+    assert _label(assessment) == "low"
+
+    changelog = assess_evidence(
+        [_hit(6.0, ["keyword 'retry'"], path="CHANGELOG.md", symbol="")],
+        "How does retry choose the next delay?",
+    )
+    assert changelog["insufficient_evidence"] is False
+    assert _label(changelog) == "low"
+
+    asked = assess_evidence(
+        [_hit(6.0, ["keyword 'readme'"], path="README.md", symbol="")],
+        "What does the README say about installation?",
+    )
+    assert asked["insufficient_evidence"] is False
+    assert _label(asked) == "high"
+
+
+def test_short_symbol_in_index_is_not_abstained_on_borderline_trust():
+    query = "Where is the Ky class defined?"
+    assessment = assess_evidence(
+        [
+            _hit(
+                2.2,
+                ["symbol name 'Ky'", "keyword 'ky'"],
+                path="lib/ky.rb",
+                symbol="Ky",
+                kind="class",
+                trust=0.40,
+            )
+        ],
+        query,
+    )
+    assert assessment["insufficient_evidence"] is False
+    from packages.retrieval.index_ranking import classify_structural_intent
+
+    assert classify_structural_intent(query) == "symbol_definition"
+
+
 def test_repository_overview_anchor_permits_high_confidence():
     assessment = assess_evidence(
         [_hit(6.0, ["anchor: repository overview"], path="README.md", symbol="")],

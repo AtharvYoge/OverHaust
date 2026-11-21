@@ -159,6 +159,20 @@ def _scale_index_trust(sm: Any, query: str) -> None:
     base = float(sm.trust_score or 0.0)
     sm.trust_score = round(min(1.0, base * (0.2 + 0.8 * quality)), 4)
     sm.trust_reasons.append(f"evidence quality {quality:.2f}")
+    from packages.retrieval.index_ranking import (
+        _query_targets_docs,
+        classify_structural_intent,
+        is_documentation_path,
+    )
+
+    path = meta.get("file_path") or meta.get("source_ref") or ""
+    structural = classify_structural_intent(query)
+    if is_documentation_path(path) and not _query_targets_docs(query, structural):
+        # Stay above the abstention floor and below the high-confidence line.
+        sm.trust_score = min(sm.trust_score, 0.54)
+        sm.trust_reasons.append(
+            "capped: documentation file for a non-documentation question"
+        )
 
 
 def apply_trust_to_scored(
