@@ -59,6 +59,17 @@ Path identity is `exact-v2`, and every report includes `match_method`. Normaliza
 
 The script does not contact the network. It does not turn an absolute filesystem path into a repository path.
 
+## Stage A preparation
+
+`prepare.py` checks this frozen dataset and writes a run manifest. It does not index a repository, clone a missing checkout, or answer the questions.
+
+```bash
+python benchmarks/open/prepare.py --dry-run --output-dir /tmp/overhaust-open-out --db-dir /tmp/overhaust-open-dbs --repos-root /path/to/checkouts
+python benchmarks/open/prepare.py --prepare --output-dir /tmp/overhaust-open-out --db-dir /tmp/overhaust-open-dbs --repos-root /path/to/checkouts
+```
+
+`--db-dir` must be a new directory. Output and database directories that overlap this repository, the frozen dataset, or `~/.overhaust` are rejected. A missing checkout is reported and is not cloned. A present checkout must be at the pinned commit, and its `origin` must match the `url` in `repos.json`. The manifest records `exact-v2`, embeddings off, the pinned commits, and one planned SQLite path per repository. Question results, when a later stage writes them, go in `results/` as `ranked_files` plus `context_files`. Gold text is not part of the retrieval query.
+
 ## Current repositories
 
 | Name | Language | Files | Commit |
