@@ -84,8 +84,8 @@
 
     function coverageLine(flag) {
       if (flag === true) return "gold file included";
-      if (flag === false) return "gold file not in context";
-      return "coverage unavailable";
+      if (flag === false) return "gold file missing";
+      return "—";
     }
 
     async function poll() {

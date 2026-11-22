@@ -133,13 +133,13 @@ def cmd_meter(args, _mgr: Optional[IntegrationManager]) -> int:
         return 0
     coverage = state["gold_coverage"]
     if coverage is True:
-        secondary = "gold file included"
+        shown = "true"
     elif coverage is False:
-        secondary = "gold file not in context"
+        shown = "false"
     else:
-        secondary = "coverage unavailable"
+        shown = "null"
     print(f"{state['tokens_saved']} est. tokens saved")
-    print(secondary)
+    print(f"gold_coverage: {shown}")
     print(f"session {state['session_id']}")
     return 0
 

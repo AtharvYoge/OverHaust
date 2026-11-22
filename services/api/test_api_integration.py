@@ -295,3 +295,15 @@ def test_trace_code_flow_api(client):
         assert "generateKOT" in symbols
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_meter_endpoint_reports_gold_coverage(client, monkeypatch, tmp_path):
+    c, _, _ = client
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
+    from packages.meter.savings import record_savings
+
+    record_savings(12, gold_coverage=False)
+    body = c.get("/api/v1/meter").json()
+    assert body["tokens_saved"] == 12
+    assert body["gold_coverage"] is False
+    assert body["session_id"]

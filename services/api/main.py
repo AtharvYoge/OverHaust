@@ -122,7 +122,7 @@ async def root():
 
 @app.get("/api/v1/meter")
 async def savings_meter():
-    """Session savings: tokens_saved, gold_coverage, session_id."""
+    """Session savings: tokens_saved, gold_coverage (true, false, or null), session_id."""
     from packages.meter.savings import meter_state
 
     return meter_state()

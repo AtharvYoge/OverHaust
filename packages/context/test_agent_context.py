@@ -57,18 +57,79 @@ def test_should_include_code_flow_auto():
     )
 
 
-def test_assemble_agent_context_abstains_on_unrelated(temp_store):
+def test_assemble_agent_context_abstains_on_unrelated(temp_store, monkeypatch, tmp_path):
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
     temp_store.add_project("abstain-p", "Abstain", "", "")
     result = assemble_agent_context(
         "abstain-p",
         "How does Stripe billing webhook integration work?",
         memory_store=temp_store,
+        gold_files=["src/billing.py"],
     )
+    from packages.meter.savings import meter_state
+
+    state = meter_state()
+    assert state["tokens_saved"] == 0
+    assert state["gold_coverage"] is False
     assert result.insufficient_evidence is True
     assert result.confidence == "insufficient"
     assert result.relevant_files == []
     assert result.relevant_symbols == []
     assert "Stripe" in result.prompt
+
+
+def test_gold_files_do_not_change_delivered_context(temp_store, monkeypatch, tmp_path):
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
+    tmpdir = tempfile.mkdtemp()
+    try:
+        root = Path(tmpdir)
+        make_kot_tree(root)
+        temp_store.add_project("gold-p", "Gold", "", str(root))
+        from services.ingestion.index_store import ProjectIndexStore
+
+        ProjectIndexStore(temp_store).sync_project("gold-p", str(root))
+        query = "Where is the KOT generated?"
+        plain = assemble_agent_context(
+            "gold-p", query, memory_store=temp_store, include_code_flow=False,
+        )
+        marked = assemble_agent_context(
+            "gold-p",
+            query,
+            memory_store=temp_store,
+            include_code_flow=False,
+            gold_files=["src/kitchen/kot_generator.ts"],
+        )
+        assert [item["path"] for item in plain.relevant_files] == [
+            item["path"] for item in marked.relevant_files
+        ]
+        assert plain.confidence == marked.confidence
+        assert plain.insufficient_evidence == marked.insufficient_evidence
+        assert plain.relevant_symbols == marked.relevant_symbols
+
+        wide = assemble_agent_context(
+            "gold-p", "kitchen order", memory_store=temp_store, include_code_flow=False, max_files=5,
+        )
+        wide_paths = [item["path"] for item in wide.relevant_files]
+        narrow = assemble_agent_context(
+            "gold-p", "kitchen order", memory_store=temp_store, include_code_flow=False, max_files=1,
+        )
+        narrow_paths = [item["path"] for item in narrow.relevant_files]
+        withheld = [path for path in wide_paths if path not in narrow_paths]
+        assert withheld
+        from packages.meter.savings import meter_state
+
+        covered = assemble_agent_context(
+            "gold-p",
+            "kitchen order",
+            memory_store=temp_store,
+            include_code_flow=False,
+            max_files=1,
+            gold_files=[withheld[0]],
+        )
+        assert withheld[0] not in [item["path"] for item in covered.relevant_files]
+        assert meter_state()["gold_coverage"] is False
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 def test_assemble_agent_context_returns_indexed_symbols(temp_store):

@@ -9,6 +9,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 from packages.meter.savings import (
     estimate_tokens_saved,
     meter_state,
+    record_context_savings,
     record_savings,
     serve_meter,
 )
@@ -46,6 +47,145 @@ def test_concurrent_updates_keep_the_total(tmp_path, monkeypatch):
     assert meter_state()["tokens_saved"] == workers * each
 
 
+def test_context_savings_coverage(tmp_path, monkeypatch):
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
+    plain = record_context_savings(
+        context_text="abcd" * 10,
+        files_count=1,
+        insufficient=False,
+        selected_paths=["src/app.py"],
+    )
+    assert plain["tokens_saved"] == 1190
+    assert plain["gold_coverage"] is None
+
+    present = record_context_savings(
+        context_text="abcd" * 10,
+        files_count=1,
+        insufficient=False,
+        gold_files=["./src/app.py"],
+        selected_paths=["src\\app.py"],
+    )
+    assert present["tokens_saved"] == 2380
+    assert present["gold_coverage"] is True
+
+    absent = record_context_savings(
+        context_text="abcd" * 10,
+        files_count=1,
+        insufficient=False,
+        gold_files=["src/missing.py"],
+        selected_paths=["src/app.py"],
+    )
+    assert absent["tokens_saved"] == 3570
+    assert absent["gold_coverage"] is False
+
+
+def test_abstention_adds_no_tokens_and_does_not_mark_gold_covered(tmp_path, monkeypatch):
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
+    record_context_savings(
+        context_text="abcd" * 10,
+        files_count=1,
+        insufficient=False,
+        gold_files=["src/app.py"],
+        selected_paths=["src/app.py"],
+    )
+    before = meter_state()
+    withheld = record_context_savings(
+        context_text="snippet " * 400,
+        files_count=2,
+        insufficient=True,
+        gold_files=["src/app.py"],
+        selected_paths=["src/app.py"],
+    )
+    assert withheld["tokens_saved"] == before["tokens_saved"]
+    assert withheld["gold_coverage"] is False
+
+    fresh = tmp_path / "other.json"
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(fresh))
+    record_context_savings(
+        context_text="abcd" * 10,
+        files_count=1,
+        insufficient=False,
+        selected_paths=["src/app.py"],
+    )
+    abstained = record_context_savings(
+        context_text="snippet " * 400,
+        files_count=2,
+        insufficient=True,
+    )
+    assert abstained["tokens_saved"] == meter_state()["tokens_saved"]
+    assert abstained["gold_coverage"] is None
+
+
+def test_empty_gold_list_is_omitted_and_basename_does_not_match(tmp_path, monkeypatch):
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
+    from packages.meter.savings import gold_coverage_for
+
+    assert gold_coverage_for([], ["src/app.py"]) is None
+    assert gold_coverage_for(None, ["src/app.py"]) is None
+    assert gold_coverage_for(["src/app.py"], ["lib/app.py"]) is False
+    assert gold_coverage_for(["src/app.py"], ["pkg/src/app.py"]) is False
+    assert gold_coverage_for(["pkg/src/app.py"], ["src/app.py"]) is False
+    assert gold_coverage_for(["./src/app.py"], ["src\\app.py"]) is True
+    state = record_context_savings(
+        context_text="abcd" * 10,
+        files_count=1,
+        insufficient=False,
+        gold_files=[],
+        selected_paths=["src/app.py"],
+    )
+    assert state["gold_coverage"] is None
+    assert state["tokens_saved"] == 1190
+
+
+def test_later_request_without_gold_clears_stale_coverage(tmp_path, monkeypatch):
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
+    record_context_savings(
+        context_text="abcd" * 10,
+        files_count=1,
+        insufficient=False,
+        gold_files=["src/app.py"],
+        selected_paths=["src/app.py"],
+    )
+    assert meter_state()["gold_coverage"] is True
+    follow = record_context_savings(
+        context_text="abcd" * 10,
+        files_count=1,
+        insufficient=False,
+        selected_paths=["src/app.py"],
+    )
+    assert follow["tokens_saved"] == 2380
+    assert follow["gold_coverage"] is None
+
+
+def test_mcp_meter_returns_the_session_payload(tmp_path, monkeypatch):
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
+    from packages.memory.memory_store import MemoryStore
+    from services.mcp_server.server import TOOL_DEFS, OverhaustMCPServer
+
+    context_tool = next(tool for tool in TOOL_DEFS if tool.name == "get_relevant_context")
+    assert "gold_files" in context_tool.input_schema["properties"]
+
+    record_savings(4)
+    server = OverhaustMCPServer(memory_store=MemoryStore(str(tmp_path / "mem.db")))
+    result = server._tool_overhaust_meter({})
+    payload = json.loads(result.content[0].text)
+    assert payload["tokens_saved"] == 4
+    assert payload["gold_coverage"] is None
+
+
+def test_cli_prints_gold_coverage_value(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
+    record_savings(12, gold_coverage=True)
+    from argparse import Namespace
+
+    from scripts.overhaust_cli import cmd_meter
+
+    assert cmd_meter(Namespace(watch=False, open=False, json=False), None) == 0
+    out = capsys.readouterr().out
+    assert "12 est. tokens saved" in out
+    assert "gold_coverage: true" in out
+
+
 def test_estimate_is_zero_when_abstaining():
     assert estimate_tokens_saved("some context", 3, True) == 0
     assert estimate_tokens_saved("abcd" * 10, 1, False) == 1190
@@ -66,6 +206,9 @@ def test_meter_page_and_endpoint(tmp_path, monkeypatch):
             html = page.read().decode("utf-8")
         assert "est. tokens saved" in html
         assert "stiffness: 170" in html
+        assert "gold file included" in html
+        assert "gold file missing" in html
+        assert "—" in html
     finally:
         server.shutdown()
         server.server_close()

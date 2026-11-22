@@ -18,7 +18,7 @@ import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Sequence
 
 _BASELINE_TOKENS_PER_FILE = 1200
 _HTML = Path(__file__).with_name("meter.html")
@@ -121,8 +121,18 @@ def meter_state() -> Dict[str, Any]:
     return _mutate(lambda state: state)
 
 
-def record_savings(tokens: int, gold_coverage: Optional[bool] = None) -> Dict[str, Any]:
-    """Add ``tokens`` to this session. ``gold_coverage`` replaces the last flag."""
+def record_savings(
+    tokens: int,
+    gold_coverage: Optional[bool] = None,
+    *,
+    replace_coverage: bool = False,
+) -> Dict[str, Any]:
+    """Add ``tokens`` to this session.
+
+    ``gold_coverage`` replaces the last flag when it is true or false.
+    ``replace_coverage`` also writes null, so a later context call that did
+    not receive gold files does not keep the previous request's flag.
+    """
     try:
         delta = int(tokens)
     except (TypeError, ValueError):
@@ -130,7 +140,9 @@ def record_savings(tokens: int, gold_coverage: Optional[bool] = None) -> Dict[st
 
     def update(state: Dict[str, Any]) -> Dict[str, Any]:
         state["tokens_saved"] = max(0, int(state["tokens_saved"]) + max(0, delta))
-        if gold_coverage is not None:
+        if replace_coverage:
+            state["gold_coverage"] = gold_coverage if isinstance(gold_coverage, bool) else None
+        elif gold_coverage is not None:
             state["gold_coverage"] = bool(gold_coverage)
         return state
 
@@ -144,12 +156,62 @@ def record_many(path: str, times: int, amount: int = 1) -> None:
         record_savings(amount)
 
 
-def record_context_savings(*, context_text: str, files_count: int, insufficient: bool) -> Dict[str, Any]:
-    """Record the estimate for one assembled context. A zero delta is a no-op."""
+def _norm_path(path: str) -> str:
+    return (path or "").replace("\\", "/").lstrip("./").strip()
+
+
+def _path_covered(gold: str, selected: str) -> bool:
+    """True when both paths are the same repository-relative path.
+
+    Canonicalization matches the rest of the project: backslashes become
+    slashes, a leading ``./`` is removed, and surrounding space is stripped.
+    A longer path that merely ends with the gold path is a different file.
+    """
+    left = _norm_path(gold)
+    right = _norm_path(selected)
+    if not left or not right:
+        return False
+    return left == right
+
+
+def gold_coverage_for(
+    gold_files: Optional[Sequence[str]],
+    selected_paths: Optional[Sequence[str]],
+) -> Optional[bool]:
+    """True when any supplied gold file is in the returned context.
+
+    ``None`` when the caller did not supply gold files. An empty list is the
+    same as omitting them.
+    """
+    if not gold_files:
+        return None
+    wanted = [path for path in gold_files if isinstance(path, str) and path.strip()]
+    if not wanted:
+        return None
+    chosen = [path for path in (selected_paths or []) if isinstance(path, str)]
+    return any(_path_covered(gold, selected) for gold in wanted for selected in chosen)
+
+
+def record_context_savings(
+    *,
+    context_text: str,
+    files_count: int,
+    insufficient: bool,
+    gold_files: Optional[Sequence[str]] = None,
+    selected_paths: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Record the estimate for one assembled context.
+
+    Abstention adds no tokens. Gold coverage is recorded only when gold files
+    were supplied, and it is judged against the files actually returned.
+    Withheld files do not count as covered.
+    """
     saved = estimate_tokens_saved(context_text, files_count, insufficient)
-    if saved <= 0:
-        return meter_state() if meter_path().is_file() else _blank()
-    return record_savings(saved)
+    returned = [] if insufficient else list(selected_paths or [])
+    coverage = gold_coverage_for(gold_files, returned)
+    if saved <= 0 and coverage is None and not meter_path().is_file():
+        return _blank()
+    return record_savings(saved, gold_coverage=coverage, replace_coverage=True)
 
 
 def _handler() -> type:

@@ -200,6 +200,7 @@ def invoke_context_request(
     max_evidence: Optional[int] = None,
     max_prompt_length: Optional[int] = None,
     memory_store=None,
+    gold_files: Optional[List[str]] = None,
 ) -> AgentContextResponse:
     """
     Validated entry point for external context requests (API, MCP, agent).
@@ -229,6 +230,7 @@ def invoke_context_request(
         max_files=clamped_files,
         max_symbols=clamped_symbols,
         max_evidence=clamped_evidence,
+        gold_files=gold_files,
     )
     _log_context_request(response)
     return response
@@ -993,6 +995,7 @@ def assemble_agent_context(
     max_files: Optional[int] = None,
     max_symbols: Optional[int] = None,
     max_evidence: Optional[int] = None,
+    gold_files: Optional[List[str]] = None,
 ) -> AgentContextResponse:
     """
     Assemble compact repository context for an external AI agent.
@@ -1184,6 +1187,8 @@ def assemble_agent_context(
             context_text=response.context,
             files_count=response.metrics.files_count,
             insufficient=response.insufficient_evidence,
+            gold_files=gold_files,
+            selected_paths=[item["path"] for item in response.relevant_files],
         )
     except Exception:
         pass

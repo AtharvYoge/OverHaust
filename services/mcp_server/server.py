@@ -124,6 +124,11 @@ TOOL_DEFS = [
                 "root_path": _json_schema_string("Repository path used to resolve project_id"),
                 "prompt": _json_schema_string("The current task/question"),
                 "task": _json_schema_string("Alias of prompt"),
+                "gold_files": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional primary gold files. Coverage is true when one appears in the returned context.",
+                },
             },
             "required": [],
         },
@@ -156,7 +161,7 @@ TOOL_DEFS = [
     ),
     types.Tool(
         name="overhaust_meter",
-        description="Session savings meter: tokens_saved, gold_coverage, and session_id.",
+        description="Session savings meter: tokens_saved, gold_coverage (true, false, or null), and session_id.",
         input_schema={"type": "object", "properties": {}, "required": []},
     ),
     types.Tool(
@@ -363,6 +368,7 @@ class OverhaustMCPServer:
                 max_files=args.get("max_files"),
                 max_symbols=args.get("max_symbols"),
                 max_prompt_length=MCP_MAX_PROMPT_LENGTH,
+                gold_files=args.get("gold_files"),
             )
         except PaymentRequiredError as exc:
             return _ok(exc.payload)
