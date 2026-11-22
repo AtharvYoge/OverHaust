@@ -20,6 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Sequence
 
+from packages.shared.repo_paths import same_repo_path
+
 _BASELINE_TOKENS_PER_FILE = 1200
 _HTML = Path(__file__).with_name("meter.html")
 
@@ -156,24 +158,6 @@ def record_many(path: str, times: int, amount: int = 1) -> None:
         record_savings(amount)
 
 
-def _norm_path(path: str) -> str:
-    return (path or "").replace("\\", "/").lstrip("./").strip()
-
-
-def _path_covered(gold: str, selected: str) -> bool:
-    """True when both paths are the same repository-relative path.
-
-    Canonicalization matches the rest of the project: backslashes become
-    slashes, a leading ``./`` is removed, and surrounding space is stripped.
-    A longer path that merely ends with the gold path is a different file.
-    """
-    left = _norm_path(gold)
-    right = _norm_path(selected)
-    if not left or not right:
-        return False
-    return left == right
-
-
 def gold_coverage_for(
     gold_files: Optional[Sequence[str]],
     selected_paths: Optional[Sequence[str]],
@@ -189,7 +173,7 @@ def gold_coverage_for(
     if not wanted:
         return None
     chosen = [path for path in (selected_paths or []) if isinstance(path, str)]
-    return any(_path_covered(gold, selected) for gold in wanted for selected in chosen)
+    return any(same_repo_path(gold, selected) for gold in wanted for selected in chosen)
 
 
 def record_context_savings(

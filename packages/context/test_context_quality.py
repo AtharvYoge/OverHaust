@@ -159,7 +159,21 @@ def test_gold_file_coverage_reports_primary_file():
         ["src/main.ts", "src/other.ts"],
         ["lib/src/main.ts"],
     )
+    assert report["match_method"] == "exact-v2"
     assert report["primary_file"] == "src/main.ts"
-    assert report["primary_in_selected_context"] is True
-    assert report["missing_files"] == ["src/other.ts"]
+    assert report["primary_in_selected_context"] is False
+    assert report["missing_files"] == ["src/main.ts", "src/other.ts"]
+    delivered = gold_file_coverage(
+        ["./src/main.ts", "src/other.ts"],
+        ["src\\main.ts"],
+    )
+    assert delivered["primary_in_selected_context"] is True
+    assert delivered["missing_files"] == ["src/other.ts"]
+    historical = gold_file_coverage(
+        ["src/main.ts"],
+        ["lib/src/main.ts"],
+        match_method="suffix-v1",
+    )
+    assert historical["match_method"] == "suffix-v1"
+    assert historical["primary_in_selected_context"] is True
     assert gold_file_coverage(None, ["src/main.ts"]) is None

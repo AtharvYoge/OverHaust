@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Set
 from packages.context.agent_context import invoke_context_request
 from packages.context.retrieval import search_project_knowledge
 from packages.shared.config import get_context_max_files
+from packages.shared.repo_paths import MATCH_METHODS, normalize_repo_path, paths_match
 from packages.tokenization.token_estimator import TokenEstimator
 
 
@@ -241,40 +242,38 @@ def measure_hook_interception(
     }
 
 
-def _norm_repo_path(path: str) -> str:
-    return (path or "").replace("\\", "/").lstrip("./")
-
-
-def _path_covered(gold: str, selected: str) -> bool:
-    g = _norm_repo_path(gold)
-    s = _norm_repo_path(selected)
-    if not g or not s:
-        return False
-    return s == g or s.endswith("/" + g) or g.endswith("/" + s)
-
-
 def gold_file_coverage(
     gold_files: Optional[List[str]],
     selected_paths: Optional[List[str]],
+    *,
+    match_method: str = "exact-v2",
 ) -> Optional[Dict[str, Any]]:
     """Report whether expected files appear in a selected context.
 
-    The first gold path is the primary file. This is an evaluation report
-    only; callers that omit gold files leave runtime context unchanged.
+    The first gold path is the primary file. Paths are repository-relative.
+    ``exact-v2`` requires the same path after safe normalization. ``suffix-v1``
+    keeps the historical directory-suffix rule on those safe paths. Absolute
+    paths and ``..`` components match nothing. Callers that omit gold files
+    leave runtime context unchanged.
     """
+    if match_method not in MATCH_METHODS:
+        raise ValueError(f"Unknown path match method: {match_method}")
     if not gold_files:
         return None
     selected = list(selected_paths or [])
-    expected = [_norm_repo_path(path) for path in gold_files]
+    expected = [normalize_repo_path(path) for path in gold_files]
     covered = [
         gold for gold in expected
-        if any(_path_covered(gold, path) for path in selected)
+        if any(paths_match(gold, path, match_method) for path in selected)
     ]
     primary = expected[0]
     return {
+        "match_method": match_method,
         "expected_files": expected,
         "primary_file": primary,
-        "primary_in_selected_context": any(_path_covered(primary, path) for path in selected),
+        "primary_in_selected_context": any(
+            paths_match(primary, path, match_method) for path in selected
+        ),
         "covered_files": covered,
         "missing_files": [gold for gold in expected if gold not in covered],
     }

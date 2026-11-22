@@ -34,7 +34,7 @@ When the questions are done, hash `questions.json`, `gold.json`, and `repos.json
 
 ## How to run the scorer
 
-Place raw retrieval JSON in a results directory. Each record needs the question `id` and a `ranked_files` list in rank order. Include `intent` and `insufficient_evidence` when the run produced them. For the token-savings arm, also include `context_files`, `overhaust_tokens`, and `naive_tokens`.
+Place raw retrieval JSON in a results directory. Each record needs the question `id` and a `ranked_files` list in rank order. `paths` and `results` are also read. The competitor field `files` is not. Scoring those files needs a record in this schema, or a separate adapter that writes one. Include `intent` and `insufficient_evidence` when the run produced them. For the token-savings arm, also include `context_files`, `overhaust_tokens`, and `naive_tokens`.
 
 ```bash
 python benchmarks/open/score.py --gold path/to/gold.json --results path/to/results
@@ -51,7 +51,13 @@ The scorer prints:
 - Gold-file coverage when any result has `context_files`. Coverage asks whether the first primary file is in that selected context.
 - Token reduction only for positive questions whose first primary file is in `context_files`, and whose `naive_tokens` is greater than 0. The value is the mean of `(naive_tokens - overhaust_tokens) / naive_tokens`.
 
-Paths match when they are equal or one is a suffix of the other after normalizing slashes. The script does not contact the network.
+Path identity is `exact-v2`, and every report includes `match_method`. Normalization strips surrounding whitespace, turns backslashes into slashes, and removes leading `./` components. `.env` and `.github/workflows/test.yml` stay as written. `./src/app.py` matches `src/app.py`. `pkg/src/app.py`, `lib/app.py`, and `src/app.py.bak` do not match `src/app.py`. A path that is absolute or contains `..` matches nothing.
+
+`suffix-v1` is the earlier directory-suffix rule after that same safe normalization, so `pkg/src/app.py` still matches `src/app.py`. It does not match `../src/app.py` or `/repo/src/app.py` to `src/app.py`. Pass `--match suffix-v1` for that method.
+
+`suffix-v1-legacy` reproduces the previous `lstrip("./")` scorer. That version could treat `../src/app.py` as `src/app.py`. It exists so an old run can be reproduced and labeled. Do not use it for new scores, and do not compare reports that name different `match_method` values.
+
+The script does not contact the network. It does not turn an absolute filesystem path into a repository path.
 
 ## Current repositories
 

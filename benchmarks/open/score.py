@@ -32,26 +32,38 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from packages.shared.repo_paths import (  # noqa: E402
+    MATCH_EXACT_V2,
+    MATCH_METHODS,
+    normalize_repo_path,
+    paths_match as _paths_match,
+)
+
 
 def norm_path(path: str) -> str:
-    return (path or "").replace("\\", "/").lstrip("./").strip()
+    return normalize_repo_path(path)
 
 
-def paths_match(gold: str, selected: str) -> bool:
-    left = norm_path(gold)
-    right = norm_path(selected)
-    if not left or not right:
-        return False
-    return left == right or right.endswith("/" + left) or left.endswith("/" + right)
+def paths_match(gold: str, selected: str, method: str = MATCH_EXACT_V2) -> bool:
+    """Compare two paths. ``exact-v2`` is identity. ``suffix-v1`` is historical."""
+    return _paths_match(gold, selected, method)
 
 
-def path_in(gold: str, selected: Sequence[str]) -> bool:
-    return any(paths_match(gold, item) for item in selected)
+def path_in(gold: str, selected: Sequence[str], method: str = MATCH_EXACT_V2) -> bool:
+    return any(paths_match(gold, item, method) for item in selected)
 
 
-def first_rank(primary_files: Sequence[str], ranked: Sequence[str]) -> Optional[int]:
+def first_rank(
+    primary_files: Sequence[str],
+    ranked: Sequence[str],
+    method: str = MATCH_EXACT_V2,
+) -> Optional[int]:
     for index, selected in enumerate(ranked, start=1):
-        if any(paths_match(gold, selected) for gold in primary_files):
+        if any(paths_match(gold, selected, method) for gold in primary_files):
             return index
     return None
 
@@ -165,7 +177,11 @@ def number(value: Any) -> Optional[float]:
     return float(value)
 
 
-def score(gold: Sequence[Dict[str, Any]], results: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+def score(
+    gold: Sequence[Dict[str, Any]],
+    results: Dict[str, Dict[str, Any]],
+    match_method: str = MATCH_EXACT_V2,
+) -> Dict[str, Any]:
     positives = [item for item in gold if not is_negative(item)]
     negatives = [item for item in gold if is_negative(item)]
 
@@ -180,11 +196,11 @@ def score(gold: Sequence[Dict[str, Any]], results: Dict[str, Dict[str, Any]]) ->
             if not wanted:
                 recall[k].append(0.0)
                 continue
-            found = sum(1 for path in wanted if path_in(path, ranked[:k]))
+            found = sum(1 for path in wanted if path_in(path, ranked[:k], match_method))
             recall[k].append(found / len(wanted))
             if found:
                 hits[k] += 1
-        rank = first_rank(wanted, ranked) if wanted else None
+        rank = first_rank(wanted, ranked, match_method) if wanted else None
         reciprocal_ranks.append(0.0 if rank is None else 1.0 / rank)
 
     correct_abstention = sum(
@@ -216,7 +232,7 @@ def score(gold: Sequence[Dict[str, Any]], results: Dict[str, Dict[str, Any]]) ->
         coverage_total += 1
         wanted = primary_files(question)
         primary = wanted[0] if wanted else ""
-        present = bool(primary) and path_in(primary, selected)
+        present = bool(primary) and path_in(primary, selected, match_method)
         if present:
             coverage_hits += 1
             naive = number(record.get("naive_tokens") if record else None)
@@ -226,6 +242,7 @@ def score(gold: Sequence[Dict[str, Any]], results: Dict[str, Dict[str, Any]]) ->
 
     positive_count = len(positives)
     return {
+        "match_method": match_method,
         "questions": len(gold),
         "positives": positive_count,
         "negatives": len(negatives),
@@ -272,7 +289,10 @@ def score(gold: Sequence[Dict[str, Any]], results: Dict[str, Dict[str, Any]]) ->
 def print_report(report: Dict[str, Any]) -> None:
     recall = report["recall"]
     hit = report["hit"]
-    print(f"questions {report['questions']}  positives {report['positives']}  negatives {report['negatives']}")
+    print(
+        f"match {report.get('match_method', MATCH_EXACT_V2)}  "
+        f"questions {report['questions']}  positives {report['positives']}  negatives {report['negatives']}"
+    )
     print(f"Recall@1 {recall['at_1']}  Recall@3 {recall['at_3']}  Recall@5 {recall['at_5']}")
     print(f"Hit@1 {hit['at_1']}  Hit@3 {hit['at_3']}  Hit@5 {hit['at_5']}  MRR {report['mrr']}")
     correct = report["correct_abstention"]
@@ -308,10 +328,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Score open-benchmark retrieval results against frozen gold.")
     parser.add_argument("--gold", required=True, type=Path, help="Path to gold.json")
     parser.add_argument("--results", required=True, type=Path, help="Results JSON file or directory")
+    parser.add_argument(
+        "--match",
+        choices=MATCH_METHODS,
+        default=MATCH_EXACT_V2,
+        help=(
+            "exact-v2 is repository-relative identity. "
+            "suffix-v1 is the historical directory-suffix rule on safe paths. "
+            "suffix-v1-legacy reproduces the old lstrip scorer, including parent-traversal matches."
+        ),
+    )
     args = parser.parse_args(argv)
     if not args.gold.is_file():
         raise SystemExit(f"Gold file does not exist: {args.gold}")
-    report = score(load_gold(args.gold), load_results(args.results))
+    report = score(load_gold(args.gold), load_results(args.results), match_method=args.match)
     print_report(report)
     return 0
 
