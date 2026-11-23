@@ -55,8 +55,9 @@ def execute_question(
     entitlements: os.PathLike,
     dataset_root: Optional[Path] = None,
     repo_overrides: Optional[Mapping[str, Path]] = None,
+    allow_reindex: bool = False,
 ) -> Dict[str, Any]:
-    """Index and answer one question, then write a new result file."""
+    """Answer one question, reusing a verified index, then write a new result file."""
     try:
         dataset = load_dataset((dataset_root or (_REPO_ROOT / "benchmarks" / "open")).resolve())
     except PrepareError as exc:
@@ -94,6 +95,8 @@ def execute_question(
         entitlements=entitlement_file,
         query=query,
         question_id=question_id,
+        pinned_commit=str(repo.get("pinned_commit") or ""),
+        allow_reindex=allow_reindex,
     )
     if payload.get("question_id") not in (None, question_id):
         raise ExecuteError("Worker returned a different question id")
@@ -221,12 +224,27 @@ def _write_new(path: Path, payload: Mapping[str, Any]) -> Path:
     return path
 
 
-def _run_worker(*, database: Path, db_dir: Path, workspace: Path, entitlements: Path, query: str, question_id: str) -> Dict[str, Any]:
+def _run_worker(
+    *,
+    database: Path,
+    db_dir: Path,
+    workspace: Path,
+    entitlements: Path,
+    query: str,
+    question_id: str,
+    pinned_commit: str,
+    allow_reindex: bool,
+) -> Dict[str, Any]:
     env = os.environ.copy()
     env["OVERHAUST_DB_PATH"] = str(database)
     env["OVERHAUST_BENCH_ENTITLEMENTS"] = str(entitlements)
     env["OVERHAUST_ENTITLEMENTS_PATH"] = str(entitlements)
     env["OVERHAUST_EMBEDDINGS"] = "0"
+    env["OVERHAUST_BENCH_PINNED_COMMIT"] = pinned_commit
+    if allow_reindex:
+        env["OVERHAUST_BENCH_REINDEX"] = "1"
+    else:
+        env.pop("OVERHAUST_BENCH_REINDEX", None)
     env["OVERHAUST_METER_PATH"] = str(Path(db_dir).resolve() / "meter.json")
     env.pop("OVERHAUST_PYTEST_ENTITLEMENTS_PATH", None)
     env["OVERHAUST_BENCH_WORKSPACE"] = str(workspace)
@@ -292,6 +310,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--entitlements", type=Path, required=True, help="Existing entitlements file")
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--repo", action="append", default=[], help="Override one checkout as name=path")
+    parser.add_argument(
+        "--reindex",
+        action="store_true",
+        help="Rebuild when the persisted index is incomplete or incompatible",
+    )
     args = parser.parse_args(argv)
     try:
         result = execute_question(
@@ -303,6 +326,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             entitlements=args.entitlements,
             dataset_root=args.dataset,
             repo_overrides=_parse_overrides(args.repo),
+            allow_reindex=args.reindex,
         )
     except (ExecuteError, IsolationError, PrepareError) as exc:
         print(f"execute: {exc}", file=sys.stderr)

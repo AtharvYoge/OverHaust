@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 from pathlib import Path
 
@@ -102,7 +103,21 @@ def _production():
     return found
 
 
-def _run(tmp_path, checkout, *, question, answer, primary, commit, entitlements_id, db_name="fixture.db", output_name="out"):
+def _index_signature(database: Path):
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        meta = connection.execute(
+            "SELECT indexed_at, stats, extractor_version, root_path FROM project_index_meta"
+        ).fetchall()
+        files = connection.execute(
+            "SELECT path, sha256 FROM project_index_files ORDER BY path"
+        ).fetchall()
+    finally:
+        connection.close()
+    return meta, files
+
+
+def _run(tmp_path, checkout, *, question, answer, primary, commit, entitlements_id, db_name="fixture.db", output_name="out", allow_reindex=False):
     dataset = tmp_path / "dataset"
     url = "https://github.com/example/app.git"
     _dataset(dataset, commit=commit, question=question, answer=answer, primary=primary, url=url)
@@ -118,6 +133,7 @@ def _run(tmp_path, checkout, *, question, answer, primary, commit, entitlements_
         repos_root=tmp_path / "checkouts",
         entitlements=entitlements,
         dataset_root=dataset,
+        allow_reindex=allow_reindex,
     )
 
 
@@ -321,6 +337,137 @@ def test_failed_index_is_recorded_once_and_a_truncated_index_is_not_complete(tmp
     assert limited["result"]["indexing"]["complete"] is False
     assert limited["result"]["indexing"]["files_dropped"] >= 1
     assert limited["result"]["indexing"]["limitation"]
+
+
+def test_second_question_reuses_a_complete_index(tmp_path):
+    checkout = tmp_path / "checkouts" / "example" / "app"
+    commit = _commit(checkout, "src/app.py", "def greet():\n    return 'hello'\n", "pin")
+    _git(checkout, "remote", "add", "origin", "https://github.com/example/app.git")
+    project_id = get_project_id(str(checkout))
+    first = _run(
+        tmp_path, checkout,
+        question="Where is greet defined?",
+        answer="SECRET-GOLD-ANSWER",
+        primary="src/app.py",
+        commit=commit,
+        entitlements_id=project_id,
+    )
+    assert first["exit_code"] == 0
+    assert first["result"]["indexing"]["mode"] == "full"
+    signature = _index_signature(Path(first["result"]["database"]))
+    second = _run(
+        tmp_path, checkout,
+        question="Where is greet defined?",
+        answer="SECRET-GOLD-ANSWER",
+        primary="src/app.py",
+        commit=commit,
+        entitlements_id=project_id,
+        output_name="reused-out",
+    )
+    assert second["exit_code"] == 0
+    assert second["result"]["indexing"]["mode"] == "reused"
+    assert second["result"]["indexing"]["reused"] is True
+    assert second["result"]["indexing"]["complete"] is True
+    assert _index_signature(Path(first["result"]["database"])) == signature
+
+
+def test_source_drift_and_stale_extractor_do_not_reindex(tmp_path):
+    checkout = tmp_path / "checkouts" / "example" / "app"
+    commit = _commit(checkout, "src/app.py", "def greet():\n    return 'hello'\n", "pin")
+    _git(checkout, "remote", "add", "origin", "https://github.com/example/app.git")
+    project_id = get_project_id(str(checkout))
+    first = _run(
+        tmp_path, checkout,
+        question="Where is greet defined?",
+        answer="SECRET-GOLD-ANSWER",
+        primary="src/app.py",
+        commit=commit,
+        entitlements_id=project_id,
+    )
+    database = Path(first["result"]["database"])
+    signature = _index_signature(database)
+    (checkout / "src" / "app.py").write_text("def greet():\n    return 'edited'\n", encoding="utf-8")
+    drifted = _run(
+        tmp_path, checkout,
+        question="Where is greet defined?",
+        answer="SECRET-GOLD-ANSWER",
+        primary="src/app.py",
+        commit=commit,
+        entitlements_id=project_id,
+        output_name="drift-out",
+    )
+    assert drifted["exit_code"] == 2
+    assert drifted["result"]["error"] == "index_rejected"
+    assert "source_drift" in drifted["result"]["evidence_note"]
+    assert _index_signature(database) == signature
+    (checkout / "src" / "app.py").write_text("def greet():\n    return 'hello'\n", encoding="utf-8")
+
+    connection = sqlite3.connect(database)
+    connection.execute("UPDATE project_index_meta SET extractor_version = 'stale'")
+    connection.commit()
+    connection.close()
+    rejected = _run(
+        tmp_path, checkout,
+        question="Where is greet defined?",
+        answer="SECRET-GOLD-ANSWER",
+        primary="src/app.py",
+        commit=commit,
+        entitlements_id=project_id,
+        output_name="stale-out",
+    )
+    assert rejected["result"]["error"] == "index_rejected"
+    assert "extractor_mismatch" in rejected["result"]["evidence_note"]
+    assert _index_signature(database)[0][0][2] == "stale"
+    rebuilt = _run(
+        tmp_path, checkout,
+        question="Where is greet defined?",
+        answer="SECRET-GOLD-ANSWER",
+        primary="src/app.py",
+        commit=commit,
+        entitlements_id=project_id,
+        output_name="reindex-out",
+        allow_reindex=True,
+    )
+    assert rebuilt["exit_code"] == 0
+    assert rebuilt["result"]["indexing"]["mode"] == "full"
+    assert _index_signature(database)[0][0][2] != "stale"
+
+
+def test_incomplete_index_is_rejected_without_extension(tmp_path, monkeypatch):
+    checkout = tmp_path / "checkouts" / "example" / "app"
+    _commit(checkout, "src/a.py", "def greet():\n    return 'a'\n", "a")
+    commit = _commit(checkout, "src/b.py", "def greet():\n    return 'b'\n", "b")
+    _git(checkout, "remote", "add", "origin", "https://github.com/example/app.git")
+    project_id = get_project_id(str(checkout))
+    monkeypatch.setenv("OVERHAUST_MAX_INDEX_FILES", "1")
+    monkeypatch.setenv("OVERHAUST_INDEX_FILE_LIMIT", "warn")
+    first = _run(
+        tmp_path, checkout,
+        question="Where is greet defined?",
+        answer="SECRET-GOLD-ANSWER",
+        primary="src/a.py",
+        commit=commit,
+        entitlements_id=project_id,
+        db_name="partial.db",
+        output_name="partial-out",
+    )
+    assert first["result"]["indexing"]["files_dropped"] >= 1
+    database = Path(first["result"]["database"])
+    signature = _index_signature(database)
+    second = _run(
+        tmp_path, checkout,
+        question="Where is greet defined?",
+        answer="SECRET-GOLD-ANSWER",
+        primary="src/a.py",
+        commit=commit,
+        entitlements_id=project_id,
+        db_name="partial.db",
+        output_name="partial-next",
+    )
+    assert second["exit_code"] == 2
+    assert second["result"]["error"] == "index_rejected"
+    assert "incomplete" in second["result"]["evidence_note"]
+    assert _index_signature(database) == signature
 
 
 def test_frozen_benchmark_files_are_unchanged():

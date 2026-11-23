@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -54,16 +55,28 @@ def main() -> int:
     store = MemoryStore(str(db_path))
     project_id = decision["project_id"]
     started = time.perf_counter()
+    pinned = os.environ.get("OVERHAUST_BENCH_PINNED_COMMIT", "").strip()
+    allow_reindex = os.environ.get("OVERHAUST_BENCH_REINDEX", "").strip() == "1"
     try:
-        indexed = ensure_project_indexed(project_id, workspace, name=project_id, memory_store=store)
-        loaded = ProjectIndexStore(store).load_index(project_id)
-        indexing = _indexing_report(indexed, loaded) if loaded is not None else {
-            "entry": "services.ingestion.project_lifecycle.ensure_project_indexed",
-            "complete": False,
-            "limitation": "Persisted index could not be reloaded",
-            "files_dropped": None,
-            "file_count": indexed.get("file_count"),
-        }
+        assessment = assess_persisted_index(store, project_id, Path(workspace), pinned)
+        if assessment["reusable"]:
+            indexing = assessment["indexing"]
+        elif assessment["present"] and not allow_reindex:
+            payload = _failure("index_rejected", assessment["message"], question_id, query)
+            payload["indexing"] = assessment["indexing"]
+            payload.update(_identity(store, memory_module, db_path, entitlement_file, project_id, started))
+            _emit(payload)
+            return 2
+        else:
+            indexed = ensure_project_indexed(project_id, workspace, name=project_id, memory_store=store)
+            loaded = ProjectIndexStore(store).load_index(project_id)
+            indexing = _indexing_report(indexed, loaded) if loaded is not None else {
+                "entry": "services.ingestion.project_lifecycle.ensure_project_indexed",
+                "complete": False,
+                "limitation": "Persisted index could not be reloaded",
+                "files_dropped": None,
+                "file_count": indexed.get("file_count"),
+            }
     except PaymentRequiredError as exc:
         payload = _failure("payment_required", exc.payload.get("message", "payment_required"), question_id, query)
         payload.update(_identity(store, memory_module, db_path, entitlement_file, project_id, started))
@@ -119,6 +132,85 @@ def main() -> int:
         **_identity(store, memory_module, db_path, entitlement_file, project_id, started),
     })
     return 0
+
+
+def assess_persisted_index(store, project_id: str, workspace: Path, pinned_commit: str) -> dict:
+    """Decide whether a persisted index can answer another question.
+
+    A missing index is an initial build. A complete index is reused only when
+    the project, checkout commit, extractor, file cap, and file bytes all
+    match. This function never writes an index.
+    """
+    from packages.shared.config import embeddings_enabled, get_max_index_files
+    from services.ingestion.index_store import ProjectIndexStore
+    from services.ingestion.project_indexer import INDEX_EXTRACTOR_VERSION
+
+    root = str(workspace.expanduser().resolve())
+    index_store = ProjectIndexStore(store)
+    loaded = index_store.load_index(project_id)
+    if loaded is None:
+        return {"present": False, "reusable": False, "message": "", "indexing": {}}
+
+    reasons = []
+    others = [item.get("id") for item in store.list_projects() if item.get("id") != project_id]
+    if others:
+        reasons.append("unexpected_project")
+    if loaded.root_path != root:
+        reasons.append("root_mismatch")
+    if index_store.stored_extractor_version(project_id) != INDEX_EXTRACTOR_VERSION:
+        reasons.append("extractor_mismatch")
+    stats = loaded.stats or {}
+    dropped = stats.get("files_dropped")
+    if dropped is None or int(dropped) != 0:
+        reasons.append("incomplete")
+    stored_limit = stats.get("file_limit")
+    if stored_limit != get_max_index_files():
+        reasons.append("file_limit_mismatch")
+    if embeddings_enabled():
+        reasons.append("embeddings_enabled")
+    head = _git_output(workspace, "rev-parse", "HEAD")
+    if not pinned_commit or head != pinned_commit:
+        reasons.append("commit_mismatch")
+    if _git_output(workspace, "status", "--porcelain") != "":
+        reasons.append("dirty_checkout")
+    if "incomplete" not in reasons and loaded.root_path == root:
+        diff = index_store.indexer.diff_project(loaded, root)
+        if any(diff.get(name) for name in ("added", "modified", "deleted", "renamed")):
+            reasons.append("source_drift")
+
+    reusable = not reasons
+    message = "Persisted index cannot be reused: " + ", ".join(reasons) if reasons else ""
+    indexing = {
+        "entry": "benchmarks.open.execute_worker.reuse_persisted_index",
+        "mode": "reused" if reusable else "rejected",
+        "reused": reusable,
+        "file_count": len(loaded.files),
+        "files_dropped": None if dropped is None else int(dropped),
+        "file_limit": stored_limit,
+        "complete": reusable,
+        "limitation": message or None,
+        "health_ok": reusable,
+        "pinned_commit": head,
+        "extractor_version": index_store.stored_extractor_version(project_id),
+    }
+    return {"present": True, "reusable": reusable, "message": message, "indexing": indexing}
+
+
+def _git_output(workspace: Path, *args: str) -> str:
+    env = os.environ.copy()
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(name, None)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    completed = subprocess.run(
+        ["git", "-C", str(workspace), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return ""
+    return (completed.stdout or "").strip()
 
 
 def _indexing_report(indexed: dict, loaded) -> dict:
