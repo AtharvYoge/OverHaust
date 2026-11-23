@@ -55,15 +55,19 @@ def main() -> int:
     store = MemoryStore(str(db_path))
     project_id = decision["project_id"]
     started = time.perf_counter()
+    phases = _phases()
     pinned = os.environ.get("OVERHAUST_BENCH_PINNED_COMMIT", "").strip()
     allow_reindex = os.environ.get("OVERHAUST_BENCH_REINDEX", "").strip() == "1"
+    phase_started = time.perf_counter()
     try:
         assessment = assess_persisted_index(store, project_id, Path(workspace), pinned)
         if assessment["reusable"]:
             indexing = assessment["indexing"]
         elif assessment["present"] and not allow_reindex:
+            phases["index"] = _elapsed_ms(phase_started)
             payload = _failure("index_rejected", assessment["message"], question_id, query)
             payload["indexing"] = assessment["indexing"]
+            payload["phases_ms"] = phases
             payload.update(_identity(store, memory_module, db_path, entitlement_file, project_id, started))
             _emit(payload)
             return 2
@@ -77,36 +81,49 @@ def main() -> int:
                 "files_dropped": None,
                 "file_count": indexed.get("file_count"),
             }
+        phases["index"] = _elapsed_ms(phase_started)
     except PaymentRequiredError as exc:
+        phases["index"] = _elapsed_ms(phase_started)
         payload = _failure("payment_required", exc.payload.get("message", "payment_required"), question_id, query)
+        payload["phases_ms"] = phases
         payload.update(_identity(store, memory_module, db_path, entitlement_file, project_id, started))
         _emit(payload)
         return 2
     except Exception as exc:
+        phases["index"] = _elapsed_ms(phase_started)
         payload = _failure("index_failed", str(exc), question_id, query)
         payload["indexing"] = {"complete": False, "limitation": str(exc), "files_dropped": None}
+        payload["phases_ms"] = phases
         payload.update(_identity(store, memory_module, db_path, entitlement_file, project_id, started))
         _emit(payload)
         return 2
 
+    phase_started = time.perf_counter()
     try:
         scored = search_project_knowledge_scored(
             project_id, query, memory_store=store, limit=get_context_search_limit(),
         )
         ranked = _paths(scored)
+        phases["retrieval"] = _elapsed_ms(phase_started)
     except Exception as exc:
+        phases["retrieval"] = _elapsed_ms(phase_started)
         payload = _failure("retrieval_failed", str(exc), question_id, query)
         payload["indexing"] = indexing
+        payload["phases_ms"] = phases
         payload.update(_identity(store, memory_module, db_path, entitlement_file, project_id, started))
         _emit(payload)
         return 2
 
+    phase_started = time.perf_counter()
     try:
         response = assemble_agent_context(project_id, query, memory_store=store)
+        phases["context_assembly"] = _elapsed_ms(phase_started)
     except Exception as exc:
+        phases["context_assembly"] = _elapsed_ms(phase_started)
         payload = _failure("assembly_failed", str(exc), question_id, query)
         payload["ranked_files"] = ranked
         payload["indexing"] = indexing
+        payload["phases_ms"] = phases
         payload.update(_identity(store, memory_module, db_path, entitlement_file, project_id, started))
         _emit(payload)
         return 2
@@ -129,9 +146,24 @@ def main() -> int:
         "evidence_note": response.evidence_note or "",
         "context_text": response.context or "",
         "indexing": indexing,
+        "phases_ms": phases,
+        "code_flow_included": bool(response.metrics.code_flow_included),
         **_identity(store, memory_module, db_path, entitlement_file, project_id, started),
     })
     return 0
+
+
+def _elapsed_ms(started: float) -> int:
+    return int((time.perf_counter() - started) * 1000)
+
+
+def _phases() -> dict:
+    return {
+        "index": None,
+        "retrieval": None,
+        "context_assembly": None,
+        "code_flow": None,
+    }
 
 
 def assess_persisted_index(store, project_id: str, workspace: Path, pinned_commit: str) -> dict:

@@ -162,6 +162,23 @@ def test_indexes_retrieves_assembles_and_scores(tmp_path):
     assert "src/app.py" in record["ranked_files"]
     assert "src/app.py" in record["context_files"]
     assert record["gold_coverage"] is True
+    assert record["scoring_method"] == "exact-v2"
+    assert record["measurement_schema_version"] == 1
+    assert record["all_primary_ranked"] is True
+    assert record["all_primary_delivered"] is True
+    assert record["primary_delivery_fraction"] == 1.0
+    assert isinstance(record["latency_ms"], int)
+    phases = record["phases_ms"]
+    assert isinstance(phases["index"], int)
+    assert isinstance(phases["retrieval"], int)
+    assert isinstance(phases["context_assembly"], int)
+    assert isinstance(phases["serialization"], int)
+    assert phases["code_flow"] is None
+    assert record["code_flow_included"] in (True, False)
+    assert "do not expose code-flow elapsed time" in record["code_flow_timing_limitation"]
+    saved = json.loads(Path(result["path"]).read_text(encoding="utf-8"))
+    assert saved["scoring_method"] == "exact-v2"
+    assert saved["measurement_schema_version"] == 1
     assert record["indexing"]["complete"] is True
     assert record["indexing"]["files_dropped"] == 0
     assert record["global_database"] == record["database"]

@@ -284,6 +284,113 @@ def test_result_keeps_ranked_and_delivered_files_apart():
     assert abstained["tokens_saved"] == 0
 
 
+def test_primary_diagnostics_cover_single_multi_partial_and_negative_questions():
+    from benchmarks.open.score import score
+
+    single = prep.build_question_result(
+        question_id="SINGLE",
+        repo="example/app",
+        query="Where is the app?",
+        ranked_files=["src/app.py", "src/other.py"],
+        context_files=["src/app.py"],
+        gold_files=["./src/app.py"],
+        context_text="abcd",
+    )
+    assert single["scoring_method"] == "exact-v2"
+    assert single["measurement_schema_version"] == 1
+    assert single["gold_coverage"] is True
+    assert single["all_primary_ranked"] is True
+    assert single["all_primary_delivered"] is True
+    assert single["primary_delivery_fraction"] == 1.0
+
+    multi = prep.build_question_result(
+        question_id="MULTI",
+        repo="example/app",
+        query="How does it reach the parser?",
+        ranked_files=["a.rs", "b.rs", "c.rs"],
+        context_files=["b.rs", "a.rs"],
+        gold_files=["a.rs", "b.rs"],
+        context_text="abcd",
+    )
+    assert multi["all_primary_ranked"] is True
+    assert multi["all_primary_delivered"] is True
+    assert multi["primary_delivery_fraction"] == 1.0
+    assert multi["gold_coverage"] is True
+
+    partial = prep.build_question_result(
+        question_id="PARTIAL",
+        repo="example/app",
+        query="How does it reach the parser?",
+        ranked_files=["a.rs", "c.rs"],
+        context_files=["a.rs"],
+        gold_files=["a.rs", "b.rs"],
+        context_text="abcd",
+    )
+    assert partial["all_primary_ranked"] is False
+    assert partial["all_primary_delivered"] is False
+    assert partial["primary_delivery_fraction"] == 0.5
+    assert partial["gold_coverage"] is True
+
+    ranked_only = prep.build_question_result(
+        question_id="RANKED",
+        repo="example/app",
+        query="How does it reach the parser?",
+        ranked_files=["a.rs", "b.rs"],
+        context_files=["a.rs"],
+        gold_files=["a.rs", "b.rs"],
+        context_text="abcd",
+    )
+    assert ranked_only["all_primary_ranked"] is True
+    assert ranked_only["all_primary_delivered"] is False
+    assert ranked_only["primary_delivery_fraction"] == 0.5
+
+    negative = prep.build_question_result(
+        question_id="NEGATIVE",
+        repo="example/app",
+        query="Does it include a server?",
+        ranked_files=["a.rs"],
+        context_files=["a.rs"],
+        gold_files=[],
+        context_text="abcd",
+    )
+    assert negative["gold_coverage"] is None
+    assert negative["all_primary_ranked"] is None
+    assert negative["all_primary_delivered"] is None
+    assert negative["primary_delivery_fraction"] is None
+
+    failed = prep.build_question_result(
+        question_id="FAILED",
+        repo="example/app",
+        query="Where is the app?",
+        ranked_files=[],
+        context_files=[],
+        gold_files=["a.rs", "b.rs"],
+        error="retrieval_failed",
+    )
+    assert failed["gold_coverage"] is None
+    assert failed["all_primary_ranked"] is None
+    assert failed["primary_delivery_fraction"] is None
+
+    gold = [{"id": "PARTIAL", "unavailable": False, "primary_files": ["a.rs", "b.rs"], "intent": "execution_flow"}]
+    bare = {"id": "PARTIAL", "ranked_files": partial["ranked_files"], "context_files": partial["context_files"], "insufficient_evidence": False}
+    augmented = dict(bare)
+    augmented.update({
+        "all_primary_ranked": partial["all_primary_ranked"],
+        "all_primary_delivered": partial["all_primary_delivered"],
+        "primary_delivery_fraction": partial["primary_delivery_fraction"],
+        "measurement_schema_version": 1,
+    })
+    official = score(gold, {"PARTIAL": bare}, match_method="exact-v2")
+    with_diagnostics = score(gold, {"PARTIAL": augmented}, match_method="exact-v2")
+    assert official["recall"] == with_diagnostics["recall"]
+    assert official["mrr"] == with_diagnostics["mrr"]
+    assert official["hit"] == with_diagnostics["hit"]
+    assert official["false_abstention"] == with_diagnostics["false_abstention"]
+    assert official["gold_file_coverage"] == with_diagnostics["gold_file_coverage"]
+    assert official["recall"]["at_1"] == 0.5
+    assert official["mrr"] == 1.0
+
+
 def test_result_record_is_readable_by_the_scorer(tmp_path):
     import importlib.util
 

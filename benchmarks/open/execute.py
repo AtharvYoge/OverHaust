@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence
 
@@ -24,6 +25,8 @@ from benchmarks.open.isolate import (
 )
 from benchmarks.open.prepare import (
     PrepareError,
+    CODE_FLOW_TIMING_LIMITATION,
+    MEASUREMENT_SCHEMA_VERSION,
     SCORING_METHOD,
     TOKEN_ACCOUNTING_METHOD,
     assert_output_dir,
@@ -130,6 +133,9 @@ def execute_question(
     record["database"] = payload.get("database") or str(database)
     record["global_database"] = payload.get("global_database")
     record["entitlements"] = payload.get("entitlements") or str(entitlement_file)
+    record["phases_ms"] = _phases(payload.get("phases_ms"))
+    record["code_flow_included"] = payload.get("code_flow_included")
+    record["code_flow_timing_limitation"] = CODE_FLOW_TIMING_LIMITATION
     saved = _write_new(destination, _envelope(record))
     return {"exit_code": 0 if payload.get("ok") else 2, "path": str(saved), "result": record}
 
@@ -167,6 +173,7 @@ def _base_record(question, repo, inspected, database: Path, entitlements: Path) 
         "origin": inspected.get("origin"),
         "checkout": inspected.get("checkout"),
         "scoring_method": SCORING_METHOD,
+        "measurement_schema_version": MEASUREMENT_SCHEMA_VERSION,
         "token_savings_are_meter_estimate": True,
         "token_accounting_method": TOKEN_ACCOUNTING_METHOD,
         "overhaust_revision": source_state(),
@@ -199,14 +206,29 @@ def _refuse(destination, question, repo, query, base, *, error: str, evidence_no
     )
     record.update(base)
     record["indexing"] = {"complete": False, "limitation": error, "files_dropped": None}
+    record["phases_ms"] = _phases(None)
+    record["code_flow_included"] = None
+    record["code_flow_timing_limitation"] = CODE_FLOW_TIMING_LIMITATION
     saved = _write_new(destination, _envelope(record))
     return {"exit_code": 2, "path": str(saved), "result": record}
+
+
+def _phases(raw: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    source = raw or {}
+    return {
+        "index": source.get("index"),
+        "retrieval": source.get("retrieval"),
+        "context_assembly": source.get("context_assembly"),
+        "code_flow": None,
+        "serialization": source.get("serialization"),
+    }
 
 
 def _envelope(record: Mapping[str, Any]) -> Dict[str, Any]:
     return {
         "kind": RESULT_KIND,
         "result_version": RESULT_VERSION,
+        "measurement_schema_version": MEASUREMENT_SCHEMA_VERSION,
         "scoring_method": SCORING_METHOD,
         "results": [dict(record)],
     }
@@ -214,6 +236,14 @@ def _envelope(record: Mapping[str, Any]) -> Dict[str, Any]:
 
 def _write_new(path: Path, payload: Mapping[str, Any]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
+    results = payload.get("results")
+    if isinstance(results, list) and results and isinstance(results[0], dict):
+        phases = results[0].get("phases_ms")
+        if isinstance(phases, dict):
+            started = time.perf_counter()
+            json.dumps(payload, indent=2, sort_keys=True)
+            phases["code_flow"] = None
+            phases["serialization"] = int((time.perf_counter() - started) * 1000)
     data = json.dumps(payload, indent=2, sort_keys=True) + "\n"
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)

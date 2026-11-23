@@ -27,11 +27,17 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from packages.shared.project_id import _normalize_remote  # noqa: E402
+from packages.shared.repo_paths import MATCH_EXACT_V2, paths_match  # noqa: E402
 
 DATASET_FILES = ("questions.json", "gold.json", "repos.json", "FREEZE_RECORD.md")
 MANIFEST_VERSION = 1
 MANIFEST_KIND = "overhaust-open-benchmark-manifest"
 SCORING_METHOD = "exact-v2"
+MEASUREMENT_SCHEMA_VERSION = 1
+CODE_FLOW_TIMING_LIMITATION = (
+    "trace_code_flow and AgentContextMetrics do not expose code-flow elapsed "
+    "time. context_assembly includes that work when tracing runs."
+)
 TOKEN_ACCOUNTING_METHOD = (
     "packages.meter.savings.estimate_tokens_saved: 0 when the answer abstains "
     "or no file is delivered; otherwise delivered_file_count * 1200 - "
@@ -378,6 +384,45 @@ def config_snapshot() -> Dict[str, Any]:
     }
 
 
+def _primary_paths(gold_files: Optional[Sequence[str]]) -> List[str]:
+    if not gold_files:
+        return []
+    return [str(path) for path in gold_files if isinstance(path, str) and str(path).strip()]
+
+
+def _matched_count(wanted: Sequence[str], selected: Sequence[str]) -> int:
+    return sum(
+        1 for gold in wanted
+        if any(paths_match(gold, item, MATCH_EXACT_V2) for item in selected)
+    )
+
+
+def primary_file_diagnostics(
+    gold_files: Optional[Sequence[str]],
+    ranked_files: Sequence[str],
+    context_files: Sequence[str],
+) -> Dict[str, Any]:
+    """Multi-file gold diagnostics. These are not Recall, MRR, or gold coverage.
+
+    A negative question has no required primary files, so every value is null.
+    ``primary_delivery_fraction`` is delivered required files divided by the
+    number of required primary files.
+    """
+    wanted = _primary_paths(gold_files)
+    if not wanted:
+        return {
+            "all_primary_ranked": None,
+            "all_primary_delivered": None,
+            "primary_delivery_fraction": None,
+        }
+    delivered = _matched_count(wanted, context_files)
+    return {
+        "all_primary_ranked": _matched_count(wanted, ranked_files) == len(wanted),
+        "all_primary_delivered": delivered == len(wanted),
+        "primary_delivery_fraction": round(delivered / len(wanted), 4),
+    }
+
+
 def build_question_result(
     *,
     question_id: str,
@@ -408,10 +453,16 @@ def build_question_result(
         coverage = None
         saved = 0
         abstained = False
+        diagnostics = {
+            "all_primary_ranked": None,
+            "all_primary_delivered": None,
+            "primary_delivery_fraction": None,
+        }
     else:
         coverage = gold_coverage_for(gold_files, delivered)
         saved = estimate_tokens_saved(context_text, len(delivered), insufficient_evidence)
         abstained = bool(insufficient_evidence)
+        diagnostics = primary_file_diagnostics(gold_files, ranked, delivered)
     record: Dict[str, Any] = {
         "id": question_id,
         "repo": repo,
@@ -419,6 +470,9 @@ def build_question_result(
         "ranked_files": ranked,
         "context_files": delivered,
         "gold_coverage": coverage,
+        "measurement_schema_version": MEASUREMENT_SCHEMA_VERSION,
+        "scoring_method": SCORING_METHOD,
+        **diagnostics,
         "confidence": confidence,
         "insufficient_evidence": abstained,
         "evidence_note": evidence_note or "",
