@@ -10,9 +10,11 @@ import pytest
 # the function fixture below and would otherwise write ~/.overhaust/entitlements.json.
 _PYTEST_ENTITLEMENTS = Path(tempfile.mkdtemp(prefix="overhaust-pytest-entitlements-")) / "entitlements.json"
 _PYTEST_METER = Path(tempfile.mkdtemp(prefix="overhaust-pytest-meter-")) / "meter.json"
+_PYTEST_DB = Path(tempfile.mkdtemp(prefix="overhaust-pytest-db-")) / "overhaust.db"
 os.environ["OVERHAUST_ENTITLEMENTS_PATH"] = str(_PYTEST_ENTITLEMENTS)
 os.environ["OVERHAUST_PYTEST_ENTITLEMENTS_PATH"] = str(_PYTEST_ENTITLEMENTS)
 os.environ["OVERHAUST_METER_PATH"] = str(_PYTEST_METER)
+os.environ["OVERHAUST_DB_PATH"] = str(_PYTEST_DB)
 
 from packages.licensing.entitlements import activate_pro
 
