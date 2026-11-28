@@ -1488,6 +1488,39 @@ def flow_seed_score(query: str, sm: ScoredMemory) -> float:
     return total
 
 
+def _flow_origin_symbol(query: str) -> str:
+    """The named process start, when the question distinguishes it from a destination.
+
+    ``How does describe_berth_terms lead to open_lane?`` names the start before
+    ``lead to``. A bare ``how does an order reach`` names no symbol, so seed
+    ranking stays unchanged.
+    """
+    text = query or ""
+    lowered = text.lower()
+    for marker in (" lead to ", " leads to ", " become ", " becomes "):
+        at = lowered.find(marker)
+        if at < 0:
+            continue
+        names = re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", text[:at])
+        symbols = [
+            name for name in names
+            if "_" in name or any(ch.isupper() for ch in name[1:])
+        ]
+        if symbols:
+            return symbols[-1]
+    match = re.search(r"\b(?:after|during)\s+([A-Za-z_][A-Za-z0-9_]*)", text)
+    if match:
+        name = match.group(1)
+        if "_" in name or any(ch.isupper() for ch in name[1:]):
+            return name
+    match = re.search(r"\bhow is\s+([A-Za-z_][A-Za-z0-9_]*)\b", text, re.I)
+    if match and "processed" in lowered:
+        name = match.group(1)
+        if "_" in name or any(ch.isupper() for ch in name[1:]):
+            return name
+    return ""
+
+
 def rank_flow_seed_candidates(
     query: str,
     candidates: List[ScoredMemory],
@@ -1500,12 +1533,15 @@ def rank_flow_seed_candidates(
     if not (intent.flow or intent.architecture):
         return sorted(candidates, key=lambda sm: sm.score, reverse=True)
 
+    origin = _flow_origin_symbol(query)
+
     def sort_key(sm: ScoredMemory):
         meta = sm.memory.get("metadata") or {}
         sym = meta.get("symbol_name") or ""
         ops = _query_operation_terms(intent.domain_terms)
         exact_op = 1 if any(_symbol_is_public_operation_name(sym, verb) for verb in ops) else 0
-        return (flow_seed_score(query, sm), _normalized_hit_relevance(sm), exact_op)
+        named_origin = 1 if origin and sym == origin else 0
+        return (named_origin, flow_seed_score(query, sm), _normalized_hit_relevance(sm), exact_op)
 
     return sorted(candidates, key=sort_key, reverse=True)
 

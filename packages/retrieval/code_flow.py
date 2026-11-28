@@ -300,17 +300,18 @@ def resolve_import(
     indexed_paths: Set[str],
 ) -> Optional[str]:
     """
-    Resolve a relative import string to an indexed file path.
+    Resolve an import string to an indexed file path.
 
-    Bare ``*.dart`` imports are relative to their importing file. Other bare
-    module names and absolute paths are treated as external and skipped.
+    Bare ``*.dart`` imports are relative to their importing file. A Python
+    module name resolves only when exactly one indexed file matches it.
+    Other bare module names and absolute paths stay external.
     """
     imp = (import_str or "").strip().replace("\\", "/")
     is_dart_relative = imp.endswith(".dart") and not imp.startswith(
         ("package:", "dart:", "/")
     )
     if not imp or (not imp.startswith(".") and not is_dart_relative):
-        return None
+        return _resolve_python_module(imp, indexed_paths)
 
     importer = PurePosixPath(importer_path)
     base = importer.parent
@@ -334,6 +335,46 @@ def resolve_import(
             return path
 
     return None
+
+
+_PYTHON_MODULE = re.compile(r"^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*$")
+
+
+def _resolve_python_module(module: str, indexed_paths: Set[str]) -> Optional[str]:
+    """Map an indexed Python import such as ``harbor.lane`` to one source file.
+
+    A dotted name that matches no indexed file, or more than one, stays unresolved.
+    """
+    if not module or not _PYTHON_MODULE.fullmatch(module):
+        return None
+    relative = module.replace(".", "/")
+    candidates = [relative + ".py", relative + "/__init__.py"]
+    found = [path for path in candidates if path in indexed_paths]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        return None
+    suffix_hits = []
+    for path in indexed_paths:
+        if path.endswith("/" + candidates[0]) or path.endswith("/" + candidates[1]):
+            suffix_hits.append(path)
+    if len(suffix_hits) == 1:
+        return suffix_hits[0]
+    return None
+
+
+def _import_puts_symbol_in_scope(resolved: str, symbol: Any) -> bool:
+    """True when an import makes this definition a legal call target.
+
+    Exported symbols stay in scope for every language. A Python module does
+    not mark its functions exported, but importing the module still makes
+    those definitions callable. The import itself is not a call.
+    """
+    if getattr(symbol, "exported", False):
+        return True
+    if resolved.endswith(".py"):
+        return getattr(symbol, "kind", "") in ("function", "class")
+    return False
 
 
 def _step_key(file: str, symbol: str) -> Tuple[str, str]:
@@ -491,7 +532,7 @@ def _reachable_symbols(
         if not resolved:
             continue
         for sym in lookups["symbols_by_file"].get(resolved, []):
-            if getattr(sym, "exported", False):
+            if _import_puts_symbol_in_scope(resolved, sym):
                 out.append((resolved, sym, f"import:{imp}"))
 
     return out

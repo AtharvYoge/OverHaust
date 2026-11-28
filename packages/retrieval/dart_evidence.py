@@ -61,6 +61,8 @@ _DEFINITION_LINE = re.compile(
 )
 
 _RECEIVER_CALL = re.compile(r"\.([A-Za-z_]\w*)\s*\(")
+_RECEIVER_IDENT = re.compile(r"([A-Za-z_][\w]*)$")
+_RECEIVER_CONSTRUCT = re.compile(r"([A-Z][A-Za-z0-9_]*)\(\)\s*$")
 _BARE_CALL = re.compile(r"(?<![.\w])([A-Za-z_]\w*)\s*\(")
 _STATIC_CALL = re.compile(r"([A-Z][A-Za-z0-9_]*)\.([A-Za-z_]\w*)\s*\(")
 _CONSTRUCTOR = re.compile(r"(?<![.\w])([A-Z][A-Za-z0-9_]*)\s*\(")
@@ -203,6 +205,41 @@ def find_source_edges(
     edges: List[EdgeEvidence] = []
     seen: Set[Tuple[str, str, str, int]] = set()
 
+    def receiver_targets(receiver: str, method: str) -> List[Tuple[str, Any, str]]:
+        """One verified callee, or none when the receiver contradicts that callee.
+
+        A unique method name is enough only when the receiver is unbound.
+        A receiver bound to a different class is not a verified call.
+        """
+        candidates = list(by_name.get(method, []))
+        if not candidates or not receiver:
+            return candidates if len(candidates) == 1 else []
+        bound: List[str] = []
+        if receiver in class_names:
+            bound.append(receiver)
+        for match in re.finditer(
+            rf"\b{re.escape(receiver)}\s*=\s*(?:new\s+)?([A-Z][A-Za-z0-9_]*)\s*\(",
+            scoped_source,
+        ):
+            if match.group(1) in class_names:
+                bound.append(match.group(1))
+        for match in re.finditer(
+            rf"\b([A-Z][A-Za-z0-9_]*)\s+{re.escape(receiver)}\b",
+            scoped_source,
+        ):
+            if match.group(1) in class_names:
+                bound.append(match.group(1))
+        bound = list(dict.fromkeys(bound))
+        if not bound:
+            return candidates if len(candidates) == 1 else []
+        if len(bound) != 1:
+            return []
+        class_files = {path for path, sym, _via in by_name.get(bound[0], [])}
+        chosen = [item for item in candidates if item[0] in class_files]
+        if len(chosen) == 1:
+            return chosen
+        return []
+
     def add(
         edge_type: str,
         sym_file: str,
@@ -237,7 +274,16 @@ def find_source_edges(
                 continue
             if current_symbol and name == current_symbol and f".{name}(" in raw_line:
                 continue
-            for sym_file, sym, _via in by_name[name]:
+            prefix = line[:m.start()]
+            receiver = ""
+            constructed = _RECEIVER_CONSTRUCT.search(prefix)
+            if constructed:
+                receiver = constructed.group(1)
+            else:
+                identified = _RECEIVER_IDENT.search(prefix.rstrip())
+                if identified:
+                    receiver = identified.group(1)
+            for sym_file, sym, _via in receiver_targets(receiver, name):
                 add(
                     EDGE_DIRECT_CALL,
                     sym_file,
@@ -250,7 +296,7 @@ def find_source_edges(
             cls_name, method = m.group(1), m.group(2)
             if method not in by_name or is_definition_line(raw_line, method):
                 continue
-            for sym_file, sym, _via in by_name[method]:
+            for sym_file, sym, _via in receiver_targets(cls_name, method):
                 add(
                     EDGE_DIRECT_CALL,
                     sym_file,

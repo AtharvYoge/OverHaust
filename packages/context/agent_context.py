@@ -406,6 +406,52 @@ def _identify_constraints(knowledge_items: List[Any], task: str) -> List[str]:
     return list(dict.fromkeys(constraints))[:5]
 
 
+_VERIFIED_FLOW_EDGES = frozenset({"direct_call", "constructor"})
+
+
+def _merge_verified_flow_files(
+    relevant_files: List[Dict[str, Any]],
+    relevant_symbols: List[Dict[str, Any]],
+    code_flow: Dict[str, Any],
+    max_files: int,
+    max_symbols: int,
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Keep verified process files inside the existing file budget.
+
+    An import-only step is not added. Files already selected stay in order.
+    """
+    steps = code_flow.get("process_steps") or code_flow.get("steps") or []
+    files = list(relevant_files)
+    symbols = list(relevant_symbols)
+    paths = {item.get("path") for item in files}
+    symbol_keys = {(item.get("file"), item.get("name")) for item in symbols}
+    for index, step in enumerate(steps):
+        if index and step.get("edge_type") not in _VERIFIED_FLOW_EDGES:
+            continue
+        path = step.get("file") or ""
+        name = step.get("symbol") or ""
+        if path and path not in paths and len(files) < max_files:
+            files.append({
+                "path": path,
+                "relevance_score": float(step.get("relevance_score") or 0.0),
+                "symbol": name,
+                "symbol_line": step.get("line"),
+                "snippet": "",
+            })
+            paths.add(path)
+        key = (path, name)
+        if name and key not in symbol_keys and len(symbols) < max_symbols:
+            symbols.append({
+                "name": name,
+                "file": path,
+                "line": step.get("line") or 0,
+                "kind": step.get("symbol_type") or "function",
+                "relevance_score": float(step.get("relevance_score") or 0.0),
+            })
+            symbol_keys.add(key)
+    return files[:max_files], symbols[:max_symbols]
+
+
 def _relationships_from_flow(code_flow: Dict[str, Any]) -> List[Dict[str, Any]]:
     steps = code_flow.get("process_steps") or code_flow.get("steps") or []
     relationships: List[Dict[str, Any]] = []
@@ -1164,6 +1210,13 @@ def assemble_agent_context(
             code_flow_included = False
         else:
             relationships = _relationships_from_flow(code_flow)
+            relevant_files, relevant_symbols = _merge_verified_flow_files(
+                relevant_files,
+                relevant_symbols,
+                code_flow,
+                max_files,
+                max_symbols,
+            )
 
     summary = _build_summary(relevant_symbols, relevant_files, insufficient)
     context_text = _build_context_text(
