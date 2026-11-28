@@ -72,9 +72,17 @@ def _confidence(hits, query):
 
 
 def test_entry_question_phrases():
+    from packages.retrieval.index_ranking import is_entry_effect_query
+
     assert is_entry_point_query("Where is the entry point?")
     assert is_entry_point_query("Where does the application start?")
+    assert is_entry_point_query("Where does this application start?")
+    assert is_entry_point_query("Which file launches the service?")
     assert is_entry_point_query("What is the main entry?")
+    assert is_entry_effect_query("Where is the application initialized?")
+    assert is_entry_effect_query("What code runs after the CLI starts?")
+    assert is_entry_effect_query("Which method performs the initial setup?")
+    assert not is_entry_point_query("Where is the application initialized?")
     assert not is_entry_point_query("Where is JSONFormatter defined?")
     assert not is_entry_point_query("What does this repository do?")
 
@@ -759,7 +767,7 @@ def test_revision_3_index_rescans_and_recomputes_entry_roles():
         "app/cli.py": "def main():\n    return 0\n",
     })
     try:
-        assert INDEX_EXTRACTOR_VERSION.startswith("8:")
+        assert INDEX_EXTRACTOR_VERSION.startswith("9:")
         assert _roles(index)["app/cli.py"] == (ROLE_ROOT, "desk")
         store = MemoryStore(db)
         idx_store = ProjectIndexStore(store)
@@ -788,6 +796,222 @@ def test_revision_3_index_rescans_and_recomputes_entry_roles():
         _, again = idx_store.sync_project("synth", root)
         assert again["mode"] == "unchanged"
         assert _roles(idx_store.load_index("synth"))["app/cli.py"] == (ROLE_ROOT, "desk")
+    finally:
+        os.unlink(db)
+        tmp.cleanup()
+
+
+def test_python_src_layout_separates_launcher_and_implementation():
+    index, db, tmp = _index({
+        "pyproject.toml": (
+            "[project]\nname = 'tideharbor'\n\n[project.scripts]\n"
+            "tideharbor = 'tideharbor.launch:main'\n"
+        ),
+        "__main__.py": "from tideharbor.service import boot\n\nif __name__ == '__main__':\n    boot()\n",
+        "src/__main__.py": "print('not a package')\n",
+        "src/tideharbor/__init__.py": "",
+        "src/tideharbor/__main__.py": "from tideharbor.service import boot\n\ndef main():\n    boot()\n",
+        "src/tideharbor/launch.py": "from tideharbor.service import boot\n\ndef main():\n    return boot()\n",
+        "src/tideharbor/service.py": "def boot():\n    return 'ready'\n",
+        "src/tideharbor/main.py": "def main():\n    return 'not an executable'\n",
+    })
+    try:
+        roles = _roles(index)
+        assert roles["__main__.py"][0] == ROLE_AMBIGUOUS
+        assert roles["src/tideharbor/__main__.py"] == (ROLE_AMBIGUOUS, "tideharbor")
+        assert roles["src/tideharbor/launch.py"] == (ROLE_AMBIGUOUS, "tideharbor")
+        assert roles["src/tideharbor/service.py"][0] == ROLE_EFFECT
+        assert roles["src/__main__.py"] == ("", "")
+        assert roles["src/tideharbor/main.py"] == ("", "")
+        hits = search_index_keyword("synth", "Where does this application start?", index, limit=8)
+        assert _rank(hits, "src/tideharbor/service.py") is None or (
+            _rank(hits, "__main__.py") < _rank(hits, "src/tideharbor/service.py")
+        )
+        assert _rank(hits, "src/tideharbor/main.py") is None or (
+            _rank(hits, "__main__.py") < _rank(hits, "src/tideharbor/main.py")
+        )
+        effect = search_index_keyword("synth", "Where is the application initialized?", index, limit=8)
+        assert _rank(effect, "src/tideharbor/service.py") == 0
+    finally:
+        os.unlink(db)
+        tmp.cleanup()
+
+
+def test_java_mains_are_entries_and_plain_run_methods_are_not():
+    index, db, tmp = _index({
+        "harbor/Launch.java": (
+            "package harbor;\npublic class Launch {\n"
+            "    public static void main(String[] args) { new HarborApplication().run(args); }\n}\n"
+        ),
+        "harbor/VarArgs.java": (
+            "package harbor;\npublic class VarArgs {\n"
+            "    public static void main(String... args) {}\n}\n"
+        ),
+        "harbor/ArrayStyle.java": (
+            "package harbor;\npublic class ArrayStyle {\n"
+            "    public static void main(String args[]) {}\n}\n"
+        ),
+        "harbor/HarborApplication.java": (
+            "package harbor;\npublic class HarborApplication extends Application<HarborConfig> {\n"
+            "    public void run(HarborConfig configuration, Environment environment) {}\n}\n"
+        ),
+        "harbor/Worker.java": "package harbor;\npublic class Worker {\n    public void run() {}\n    public void start() {}\n}\n",
+        "src/test/harbor/LaunchTest.java": (
+            "package harbor;\npublic class LaunchTest {\n"
+            "    public static void main(String[] args) {}\n}\n"
+        ),
+    })
+    try:
+        roles = _roles(index)
+        assert roles["harbor/Launch.java"][0] == ROLE_AMBIGUOUS
+        assert roles["harbor/VarArgs.java"][0] == ROLE_AMBIGUOUS
+        assert roles["harbor/ArrayStyle.java"][0] == ROLE_AMBIGUOUS
+        assert roles["harbor/HarborApplication.java"][0] == ROLE_EFFECT
+        assert roles["harbor/Worker.java"] == ("", "")
+        assert roles["src/test/harbor/LaunchTest.java"] == ("", "")
+        hits = search_index_keyword("synth", "Which file launches the service?", index, limit=8)
+        assert _rank(hits, "harbor/Launch.java") < _rank(hits, "harbor/Worker.java") if _rank(hits, "harbor/Worker.java") is not None else _rank(hits, "harbor/Launch.java") == 0 or _rank(hits, "harbor/Launch.java") is not None
+        effect = search_index_keyword("synth", "What code runs after the CLI starts?", index, limit=8)
+        assert _rank(effect, "harbor/HarborApplication.java") == 0
+    finally:
+        os.unlink(db)
+        tmp.cleanup()
+
+
+def test_csharp_uses_project_metadata_not_program_filename():
+    index, db, tmp = _index({
+        "src/TideHarbor.App/TideHarbor.App.csproj": (
+            "<Project><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>\n"
+        ),
+        "src/TideHarbor.App/Program.cs": "using TideHarbor;\nHarborBootstrap.Prepare();\n",
+        "src/TideHarbor.App/HarborBootstrap.cs": (
+            "namespace TideHarbor;\npublic static class HarborBootstrap {\n"
+            "    public static void Prepare() {}\n}\n"
+        ),
+        "src/TideHarbor.Idle/TideHarbor.Idle.csproj": (
+            "<Project><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>\n"
+        ),
+        "src/TideHarbor.Idle/Program.cs": (
+            "namespace TideHarbor.Idle;\npublic class Program {\n    public void Run() {}\n}\n"
+        ),
+        "src/TideHarbor.Worker/TideHarbor.Worker.csproj": (
+            "<Project><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>\n"
+        ),
+        "src/TideHarbor.Worker/Program.cs": (
+            "namespace TideHarbor.Worker;\npublic class Program {\n"
+            "    public static async Task Main(string[] args) { await new WorkerHost().Start(); }\n}\n"
+        ),
+        "src/TideHarbor.Worker/WorkerHost.cs": (
+            "namespace TideHarbor.Worker;\npublic class WorkerHost {\n    public void Start() {}\n}\n"
+        ),
+        "src/TideHarbor.Lib/TideHarbor.Lib.csproj": (
+            "<Project><PropertyGroup><OutputType>Library</OutputType></PropertyGroup></Project>\n"
+        ),
+        "src/TideHarbor.Lib/Program.cs": (
+            "namespace TideHarbor.Lib;\npublic static void Main(string[] args) {}\n"
+            "public class Program { public void Run() {} public void Start() {} }\n"
+        ),
+    })
+    try:
+        roles = _roles(index)
+        assert roles["src/TideHarbor.App/Program.cs"][0] == ROLE_AMBIGUOUS
+        assert roles["src/TideHarbor.App/HarborBootstrap.cs"][0] == ROLE_EFFECT
+        assert roles["src/TideHarbor.Worker/Program.cs"][0] == ROLE_AMBIGUOUS
+        assert roles["src/TideHarbor.Worker/WorkerHost.cs"][0] == ROLE_EFFECT
+        assert roles["src/TideHarbor.Idle/Program.cs"] == ("", "")
+        assert roles["src/TideHarbor.Lib/Program.cs"] == ("", "")
+        hits = search_index_keyword("synth", "Where does this application start?", index, limit=8)
+        assert _rank(hits, "src/TideHarbor.App/Program.cs") < _rank(hits, "src/TideHarbor.Lib/Program.cs") if (
+            _rank(hits, "src/TideHarbor.Lib/Program.cs") is not None
+        ) else _rank(hits, "src/TideHarbor.App/Program.cs") is not None
+        from packages.context.retrieval import search_project_knowledge_scored
+        merged = search_project_knowledge_scored(
+            "synth",
+            "Where does this application start?",
+            memory_store=MemoryStore(db),
+            limit=8,
+        )
+        assert _rank(merged, "src/TideHarbor.Worker/Program.cs") < _rank(
+            merged, "src/TideHarbor.Worker/WorkerHost.cs"
+        )
+    finally:
+        os.unlink(db)
+        tmp.cleanup()
+
+
+def test_ruby_executable_evidence_not_directory_or_filename():
+    index, db, tmp = _index({
+        "bin/tideharbor": "#!/usr/bin/env ruby\nrequire_relative '../lib/tideharbor/boot'\nTideBoot.call\n",
+        "exe/not_a_launch.rb": "class NotALaunch\nend\n",
+        "lib/tideharbor/boot.rb": "class TideBoot\n  def self.call\n  end\nend\n",
+        "lib/tideharbor/engine.rb": "class TideEngine\n  def run\n  end\nend\n",
+        "scripts/guarded.rb": "class Guarded\nend\nif __FILE__ == $PROGRAM_NAME\n  TideBoot.call\nend\n",
+        "notes/tideharbor.rb": "class Notes\n  def main\n  end\nend\n",
+    })
+    try:
+        roles = _roles(index)
+        assert roles["bin/tideharbor"][0] == ROLE_AMBIGUOUS
+        assert roles["scripts/guarded.rb"][0] == ROLE_AMBIGUOUS
+        assert roles["lib/tideharbor/boot.rb"][0] == ROLE_EFFECT
+        assert roles["lib/tideharbor/engine.rb"] == ("", "")
+        assert roles["exe/not_a_launch.rb"] == ("", "")
+        assert roles["notes/tideharbor.rb"] == ("", "")
+        hits = search_index_keyword("synth", "Where does this application start?", index, limit=8)
+        assert _rank(hits, "bin/tideharbor") == 0 or _rank(hits, "scripts/guarded.rb") == 0
+        effect = search_index_keyword("synth", "Where is the application initialized?", index, limit=8)
+        assert _rank(effect, "lib/tideharbor/boot.rb") == 0
+    finally:
+        os.unlink(db)
+        tmp.cleanup()
+
+
+def test_java_and_ruby_effects_ignore_comments_and_strings():
+    index, db, tmp = _index({
+        "harbor/Launch.java": (
+            "package harbor;\npublic class Launch {\n"
+            "    public static void main(String[] args) {\n"
+            "        // new GhostEngine()\n"
+            "        String note = \"new PhantomEngine()\";\n"
+            "        HarborApplication mentioned;\n"
+            "        new HarborApplication().run(args);\n"
+            "    }\n}\n"
+        ),
+        "harbor/HarborApplication.java": "package harbor;\npublic class HarborApplication {\n    public void run(String[] args) {}\n}\n",
+        "harbor/GhostEngine.java": "package harbor;\npublic class GhostEngine {}\n",
+        "harbor/PhantomEngine.java": "package harbor;\npublic class PhantomEngine {}\n",
+        "bin/tideharbor": "#!/usr/bin/env ruby\n# require_relative '../lib/tideharbor/ghost'\nnote = \"require_relative '../lib/tideharbor/phantom'\"\nrequire_relative '../lib/tideharbor/boot'\n",
+        "lib/tideharbor/boot.rb": "class TideBoot\nend\n",
+        "lib/tideharbor/ghost.rb": "class TideGhost\nend\n",
+        "lib/tideharbor/phantom.rb": "class TidePhantom\nend\n",
+        "notes/commented.rb": "# if __FILE__ == $PROGRAM_NAME\nclass Notes\nend\n",
+    })
+    try:
+        roles = _roles(index)
+        assert roles["harbor/HarborApplication.java"][0] == ROLE_EFFECT
+        assert roles["harbor/GhostEngine.java"] == ("", "")
+        assert roles["harbor/PhantomEngine.java"] == ("", "")
+        assert roles["lib/tideharbor/boot.rb"][0] == ROLE_EFFECT
+        assert roles["lib/tideharbor/ghost.rb"] == ("", "")
+        assert roles["lib/tideharbor/phantom.rb"] == ("", "")
+        assert roles["notes/commented.rb"] == ("", "")
+    finally:
+        os.unlink(db)
+        tmp.cleanup()
+
+
+def test_csharp_project_prefix_does_not_capture_a_sibling():
+    index, db, tmp = _index({
+        "services/Api/Api.csproj": "<Project><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>\n",
+        "services/Api/Program.cs": "public class Program {\n    public static void Main(string[] args) {}\n}\n",
+        "services/Api.Client/Api.Client.csproj": "<Project><PropertyGroup><OutputType>Library</OutputType></PropertyGroup></Project>\n",
+        "services/Api.Client/Program.cs": "public class Program {\n    public static void Main(string[] args) { new ClientHost().Start(); }\n}\n",
+        "services/Api.Client/ClientHost.cs": "public class ClientHost { public void Start() {} }\n",
+    })
+    try:
+        roles = _roles(index)
+        assert roles["services/Api/Program.cs"][0] == ROLE_ROOT
+        assert roles["services/Api.Client/Program.cs"] == ("", "")
+        assert roles["services/Api.Client/ClientHost.cs"] == ("", "")
     finally:
         os.unlink(db)
         tmp.cleanup()

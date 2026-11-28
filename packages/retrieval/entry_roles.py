@@ -1,4 +1,4 @@
-"""Index-time application entry roles for Python, Dart, and Go.
+"""Index-time application entry roles for Python, Dart, Go, JavaScript, Rust, Java, C#, and Ruby.
 
 Roles are derived from a root manifest plus executable declarations.
 A filename that contains ``main`` or ``entry`` is not a role.
@@ -62,6 +62,9 @@ def assign_entry_roles(root: Path, files: list) -> None:
     _assign_go(root, by_path)
     _assign_javascript(root, by_path)
     _assign_rust(root, by_path)
+    _assign_java(root, by_path)
+    _assign_csharp(root, by_path)
+    _assign_ruby(root, by_path)
 
 
 def _norm(path: str) -> str:
@@ -168,9 +171,12 @@ def _module_path(module: str, by_path: Dict[str, object]) -> Optional[str]:
     rel = module.strip().replace(".", "/")
     if not rel:
         return None
-    for candidate in (f"{rel}.py", f"{rel}/__init__.py"):
-        if candidate in by_path:
-            return candidate
+    # A plain package wins. ``src/`` is only the packaging directory used when
+    # the module is not importable from the repository root.
+    for prefix in ("", "src/"):
+        for candidate in (f"{prefix}{rel}.py", f"{prefix}{rel}/__init__.py"):
+            if candidate in by_path:
+                return candidate
     return None
 
 
@@ -183,19 +189,41 @@ def _importable_package_main(path: str, by_path: Dict[str, object]) -> bool:
     if not path.endswith("/__main__.py"):
         return False
     parent = path[: -len("/__main__.py")]
+    parts = parent.split("/")
+    prefix = ""
+    # ``src`` without ``__init__.py`` is a packaging root, not a Python package.
+    # ``python -m tideharbor`` still works from ``src/tideharbor/__main__.py``.
+    if parts and parts[0] == "src" and "src/__init__.py" not in by_path:
+        prefix = "src"
+        parts = parts[1:]
+    if not parts:
+        return False
     accumulated: List[str] = []
-    for part in parent.split("/"):
+    for part in parts:
         accumulated.append(part)
-        if "/".join(accumulated) + "/__init__.py" not in by_path:
+        package = "/".join(accumulated)
+        if prefix:
+            package = prefix + "/" + package
+        if package + "/__init__.py" not in by_path:
             return False
     return True
 
 
-def _launcher_name(path: str) -> str:
+def _launcher_name(path: str, by_path: Optional[Dict[str, object]] = None) -> str:
     if path == "__main__.py":
         return "main"
     if path.endswith("/__main__.py"):
-        return path[: -len("/__main__.py")].replace("/", ".")
+        parent = path[: -len("/__main__.py")]
+        parts = parent.split("/")
+        if (
+            by_path is not None
+            and parts
+            and parts[0] == "src"
+            and "src/__init__.py" not in by_path
+            and len(parts) > 1
+        ):
+            parent = "/".join(parts[1:])
+        return parent.replace("/", ".")
     return Path(path).stem
 
 
@@ -261,7 +289,7 @@ def _assign_python(root: Path, by_path: Dict[str, object]) -> None:
     for path in sorted(by_path):
         if path in seen or not _importable_package_main(path, by_path):
             continue
-        launchers.append((path, _launcher_name(path)))
+        launchers.append((path, _launcher_name(path, by_path)))
         seen.add(path)
 
     if not launchers:
@@ -685,6 +713,279 @@ def _assign_rust(root: Path, by_path: Dict[str, object]) -> None:
             seen.add(path)
             launchers.append((path, name))
     _assign_named_launchers(by_path, launchers)
+
+
+_JAVA_MAIN = re.compile(
+    r"public\s+static\s+void\s+main\s*\(\s*String\s*(?:\[\]\s*\w+|\w+\s*\[\]|\.\.\.\s*\w+)\s*\)",
+)
+_CS_MAIN = re.compile(
+    r"^[ \t]*(?:\[[^\]]+\][ \t]*)*"
+    r"(?:(?:public|private|protected|internal|unsafe|new|partial)[ \t]+)*"
+    r"static[ \t]+(?:async[ \t]+)?(?:void|int|Task(?:<int>)?)[ \t]+Main[ \t]*\(",
+    re.M,
+)
+_RUBY_SHEBANG = re.compile(r"^#![^\n]*\bruby\b")
+_RUBY_GUARD = re.compile(
+    r"if\s+__FILE__\s*==\s*\$0\b|if\s+\$0\s*==\s*__FILE__\b|"
+    r"if\s+\$PROGRAM_NAME\s*==\s*__FILE__\b|if\s+__FILE__\s*==\s*\$PROGRAM_NAME\b",
+)
+_RUBY_REQUIRE = re.compile(r"""^[ \t]*require(?:_relative)?\s+['\"]([^'\"]+)['\"]""", re.M)
+_TYPE_CALL = re.compile(
+    r"\bnew\s+([A-Z][A-Za-z0-9_]*)\s*\("
+    r"|\b([A-Z][A-Za-z0-9_]*)\s*\.\s*[A-Za-z_][A-Za-z0-9_]*\s*\("
+)
+_EXAMPLE_DIRS = frozenset({
+    "example", "examples", "sample", "samples", "demo", "demos",
+})
+
+
+def _is_example_or_test_path(path: str) -> bool:
+    """Tests and examples can contain a main method. They are not the application."""
+    if _is_test_path(path):
+        return True
+    parts = _norm(path).split("/")
+    if any(part.lower() in _EXAMPLE_DIRS for part in parts[:-1]):
+        return True
+    stem = parts[-1].rsplit(".", 1)[0]
+    return bool(re.search(r"(?:Test|Tests)$", stem))
+
+
+def _without_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", "", text or "", flags=re.S)
+    text = re.sub(r"//.*?$", "", text, flags=re.M)
+    return re.sub(r"#.*?$", "", text, flags=re.M)
+
+
+def _code_without_comments(text: str) -> str:
+    """Drop comments and quoted text before looking for calls.
+
+    A type named only inside a comment or a string is not an invocation.
+    Quoted Ruby require paths are removed by the caller only after the
+    require line itself has been read.
+    """
+    text = _without_comments(text)
+    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    text = re.sub(r"'(?:\\.|[^'\\])*'", "''", text)
+    return text
+
+
+def _brace_body(text: str, open_at: int) -> str:
+    depth = 0
+    for index in range(open_at, len(text)):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_at:index]
+    return ""
+
+
+def _declared_type_files(by_path: Dict[str, object], extensions: Tuple[str, ...]) -> Dict[str, List[str]]:
+    found: Dict[str, List[str]] = {}
+    for path, record in by_path.items():
+        if not path.endswith(extensions):
+            continue
+        for symbol in getattr(record, "symbols", []) or []:
+            if getattr(symbol, "kind", "") not in {"class", "struct", "interface"}:
+                continue
+            name = getattr(symbol, "name", "") or ""
+            if not name or not name[0].isupper():
+                continue
+            found.setdefault(name, [])
+            if path not in found[name]:
+                found[name].append(path)
+    return found
+
+
+def _effect_files(text: str, entry_path: str, declared: Dict[str, List[str]]) -> List[str]:
+    """Types this entry constructs or calls, when exactly one indexed file declares them.
+
+    A bare name, a comment, or a string does not count. ``new HarborApplication()``
+    and ``HarborBootstrap.Prepare()`` do.
+    """
+    effects = []
+    for groups in _TYPE_CALL.findall(_code_without_comments(text)):
+        name = groups[0] or groups[1]
+        paths = declared.get(name) or []
+        if len(paths) != 1 or paths[0] == entry_path:
+            continue
+        if paths[0] not in effects:
+            effects.append(paths[0])
+    return effects
+
+
+def _mark_launchers(by_path: Dict[str, object], launchers: List[Tuple[str, str]], effects: Dict[str, str]) -> None:
+    """Several real launchers stay ``ambiguous``.
+
+    They rank as entries. The existing abstention gate can still withhold
+    them when trust stays under its current floor. This pass does not change
+    that threshold.
+    """
+    ordered = []
+    seen = set()
+    for path, name in launchers:
+        if path not in by_path or path in seen or _is_example_or_test_path(path):
+            continue
+        seen.add(path)
+        ordered.append((path, name or Path(path).stem))
+    if len(ordered) == 1:
+        path, name = ordered[0]
+        _set(by_path[path], ROLE_ROOT, name)
+    elif ordered:
+        for path, name in ordered:
+            _set(by_path[path], ROLE_AMBIGUOUS, name)
+    launcher_paths = {path for path, _name in ordered}
+    for path, name in effects.items():
+        if path in launcher_paths or path not in by_path or _is_example_or_test_path(path):
+            continue
+        _set(by_path[path], ROLE_EFFECT, name)
+
+
+def _assign_java(root: Path, by_path: Dict[str, object]) -> None:
+    declared = _declared_type_files(by_path, (".java",))
+    launchers: List[Tuple[str, str]] = []
+    effects: Dict[str, str] = {}
+    for path in sorted(by_path):
+        if not path.endswith(".java") or _is_example_or_test_path(path):
+            continue
+        text = _code_without_comments(_read(root, path))
+        match = _JAVA_MAIN.search(text)
+        if not match:
+            continue
+        launchers.append((path, Path(path).stem))
+        body_at = text.find("{", match.end())
+        body = _brace_body(text, body_at) if body_at >= 0 else ""
+        for effect in _effect_files(body, path, declared):
+            effects.setdefault(effect, Path(path).stem)
+    _mark_launchers(by_path, launchers, effects)
+
+
+def _csharp_projects(root: Path) -> List[Tuple[str, str]]:
+    """Project directory and OutputType. A missing type is a library."""
+    found = []
+    try:
+        paths = sorted(root.rglob("*.csproj"))
+    except OSError:
+        return []
+    for path in paths:
+        if any(part in {".git", "node_modules", "bin", "obj"} for part in path.parts):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        match = re.search(r"<OutputType>\s*(\w+)\s*</OutputType>", text, re.I)
+        kind = match.group(1).lower() if match else "library"
+        try:
+            directory = path.parent.resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:
+            continue
+        if directory == ".":
+            directory = ""
+        found.append((directory, kind))
+    return found
+
+
+def _csharp_project_kind(path: str, projects: List[Tuple[str, str]]) -> Optional[str]:
+    directory = posixpath.dirname(path)
+    best: Optional[Tuple[str, str]] = None
+    for project_dir, kind in projects:
+        if project_dir in {"", directory} or directory.startswith(project_dir + "/"):
+            if best is None or len(project_dir) > len(best[0]):
+                best = (project_dir, kind)
+    return best[1] if best else None
+
+
+def _csharp_toplevel(text: str) -> bool:
+    """True when an executable file has statements outside every type."""
+    depth = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if depth == 0 and stripped and not stripped.startswith("using ") and not stripped.startswith("namespace ") and not stripped.startswith("["):
+            if not re.match(
+                r"(?:public|private|protected|internal|static|abstract|sealed|partial|file|unsafe|readonly|ref|record|class|struct|interface|enum|delegate)\b",
+                stripped,
+            ):
+                return True
+        depth += line.count("{") - line.count("}")
+        if depth < 0:
+            depth = 0
+    return False
+
+
+def _assign_csharp(root: Path, by_path: Dict[str, object]) -> None:
+    projects = _csharp_projects(root)
+    declared = _declared_type_files(by_path, (".cs",))
+    launchers: List[Tuple[str, str]] = []
+    effects: Dict[str, str] = {}
+    for path in sorted(by_path):
+        if not path.endswith(".cs") or _is_example_or_test_path(path):
+            continue
+        kind = _csharp_project_kind(path, projects)
+        if kind is not None and kind not in {"exe", "winexe"}:
+            continue
+        text = _code_without_comments(_read(root, path))
+        main = _CS_MAIN.search(text)
+        toplevel = kind in {"exe", "winexe"} and not main and _csharp_toplevel(text)
+        if not main and not toplevel:
+            continue
+        name = Path(posixpath.dirname(path)).name or Path(path).stem
+        launchers.append((path, name))
+        if main:
+            body_at = text.find("{", main.end())
+            body = _brace_body(text, body_at) if body_at >= 0 else ""
+        else:
+            body = text
+        for effect in _effect_files(body, path, declared):
+            effects.setdefault(effect, name)
+    _mark_launchers(by_path, launchers, effects)
+
+
+def _ruby_executable(path: str, raw: str, code: str) -> bool:
+    """A Ruby shebang or an execution guard in code, not in a comment or string."""
+    if _RUBY_SHEBANG.search(raw or ""):
+        return True
+    return path.endswith(".rb") and bool(_RUBY_GUARD.search(code or ""))
+
+
+def _ruby_require_target(launcher: str, spec: str, by_path: Dict[str, object]) -> Optional[str]:
+    spec = (spec or "").strip()
+    if not spec or spec.startswith(("http://", "https://")):
+        return None
+    relative = spec.startswith(".")
+    leaf = spec if spec.endswith(".rb") else spec + ".rb"
+    if relative:
+        candidates = [posixpath.normpath(posixpath.join(posixpath.dirname(launcher), leaf))]
+    else:
+        candidates = [leaf, "lib/" + leaf]
+    found = [
+        candidate for candidate in candidates
+        if candidate in by_path and not candidate.startswith("../")
+    ]
+    if len(found) == 1:
+        return found[0]
+    return None
+
+
+def _assign_ruby(root: Path, by_path: Dict[str, object]) -> None:
+    launchers: List[Tuple[str, str]] = []
+    effects: Dict[str, str] = {}
+    for path in sorted(by_path):
+        if _is_example_or_test_path(path):
+            continue
+        raw = _read(root, path)
+        code = _without_comments(raw)
+        if not _ruby_executable(path, raw, _code_without_comments(raw)):
+            continue
+        name = Path(path).stem or Path(path).name
+        launchers.append((path, name))
+        for spec in _RUBY_REQUIRE.findall(code):
+            target = _ruby_require_target(path, spec, by_path)
+            if target and target != path:
+                effects.setdefault(target, name)
+    _mark_launchers(by_path, launchers, effects)
 
 
 def _is_project_import(imported: str) -> bool:

@@ -112,8 +112,14 @@ def format_scored_results(scored: List[ScoredMemory]) -> List[Dict[str, Any]]:
 
 
 def apply_trust(scored: List[ScoredMemory], query: str) -> List[ScoredMemory]:
-    """Apply deterministic trust post-processing after relevance scoring."""
-    return apply_trust_to_scored(scored, query, trust_min=get_trust_min())
+    """Apply deterministic trust post-processing after relevance scoring.
+
+    Trust sorts by score. Entry and effect questions then get their structural
+    tier back, so a method named Start does not outrank the launcher.
+    """
+    trusted = apply_trust_to_scored(scored, query, trust_min=get_trust_min())
+    from packages.retrieval.index_ranking import rank_index_candidates
+    return rank_index_candidates(query, trusted)
 
 
 def _search_with_index(

@@ -191,7 +191,7 @@ def _is_dart_statement_match(text: str, pos: int) -> bool:
 # alone leaves every file "unchanged" and silently preserves stale symbols.
 # Fingerprinting the extraction rules makes that staleness detectable, so a
 # pattern edit forces a full re-extraction without anyone remembering to.
-_EXTRACTOR_REVISION = "8"
+_EXTRACTOR_REVISION = "9"
 
 
 # Declaration modifiers for Java and C#. `export` stays on the JavaScript patterns.

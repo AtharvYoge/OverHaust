@@ -294,7 +294,7 @@ _ENTRY_BASENAMES = frozenset({
 _ENTRY_QUERY = re.compile(
     r"entry[\s-]?point|entrypoint|\bmain entry\b|"
     r"\bapplication start\b|\bapp start\b|"
-    r"where does the application start|where does the app start|"
+    r"where does (?:the|this) (?:application|app|service|program) start|"
     r"\bwhich file launches\b|\blaunches the program\b|"
     r"\bwhere does execution begin\b|\bwhere does the program start\b|"
     r"\bwhat file starts\b",
@@ -311,7 +311,12 @@ _ENTRY_EFFECT_QUERY = re.compile(
     r"\b(?:imported|invoked|called) (?:by|from) (?:the )?(?:entry|main)\b|"
     r"\bwhat does (?:the |an |a )?(?:\w+ ){0,2}entry point (?:call|invoke|import|affect)\b|"
     r"\bstartup file changes\b|"
-    r"\bif the startup file changes\b",
+    r"\bif the startup file changes\b|"
+    r"\b(?:application|app|service|program|cli)\b.{0,40}\binitialized\b|"
+    r"\binitialized\b.{0,40}\b(?:application|app|service|program|cli)\b|"
+    r"\binitial setup\b|"
+    r"\bwhat code runs after\b|"
+    r"\bafter the (?:cli|application|app|service|program) starts\b",
     re.I,
 )
 _EXECUTION_FLOW_QUERY = re.compile(
