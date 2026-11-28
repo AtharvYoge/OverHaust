@@ -759,7 +759,7 @@ def test_revision_3_index_rescans_and_recomputes_entry_roles():
         "app/cli.py": "def main():\n    return 0\n",
     })
     try:
-        assert INDEX_EXTRACTOR_VERSION.startswith("7:")
+        assert INDEX_EXTRACTOR_VERSION.startswith("8:")
         assert _roles(index)["app/cli.py"] == (ROLE_ROOT, "desk")
         store = MemoryStore(db)
         idx_store = ProjectIndexStore(store)

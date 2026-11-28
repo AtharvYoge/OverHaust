@@ -25,7 +25,7 @@ ALLOWED_EXTENSIONS = {
     '.json', '.yaml', '.yml', '.md', '.txt', '.xml', '.html',
     '.css', '.sql', '.toml', '.ini', '.cfg', '.env.example',
     '.go', '.rs', '.rb', '.php', '.c', '.h', '.cpp', '.cs',
-    '.vue', '.svelte', '.graphql', '.prisma', '.sh',
+    '.vue', '.svelte', '.graphql', '.prisma', '.sh', '.cjs',
 }
 
 # Directories never descended into
@@ -86,18 +86,18 @@ class ProjectIndex:
 
 _PATTERNS = {
     'function': [
-        re.compile(r'^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)', re.M),
-        re.compile(r'^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(', re.M),
-        re.compile(r'^\s*(?:export\s+)?(?:async\s+)?def\s+([A-Za-z_][\w]*)', re.M),
-        re.compile(r'^\s*(?:public|private|protected|static|\s)*[\w<>\[\]]+\s+([a-z][\w]*)\s*\([^)]*\)\s*(?:\{|throws)', re.M),  # java-ish
-        re.compile(r'^\s*func\s+(?:\(\w+\s+[\w\[\]*]+\)\s+)?([A-Za-z_][\w]*)\s*\(', re.M),  # go
+        re.compile(r'^[ \t]*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)', re.M),
+        re.compile(r'^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(', re.M),
+        re.compile(r'^[ \t]*(?:export\s+)?(?:async\s+)?def\s+([A-Za-z_][\w]*)', re.M),
+        re.compile(r'^[ \t]*(?:public|private|protected|static|[ \t])*[\w<>\[\]]+\s+([a-z][\w]*)\s*\([^)]*\)\s*(?:\{|throws)', re.M),  # java-ish
+        re.compile(r'^[ \t]*func\s+(?:\(\w+\s+[\w\[\]*]+\)\s+)?([A-Za-z_][\w]*)\s*\(', re.M),  # go
         # Dart methods: private `_` names, any return type, `{` may be on a later line.
         # Match only through `(` so nested Function()/named-param parens cannot hide
         # the definition. Do not assume Future/void. `async` may sit between `)` and `{`.
         # The java-ish pattern misses `_foo` (`[a-z]` only) and `) async {`.
         # Call lines such as `return save()` are skipped for every language.
         re.compile(
-            r'^\s*(?:@[\w.]+(?:\([^)]*\))?\s*)*'
+            r'^[ \t]*(?:@[\w.]+(?:\([^)]*\))?\s*)*'
             r'(?:(?:abstract|static|external|factory)\s+)*'
             r'(?:[\w<>,\[\]?.]+\s+)+'
             r'([a-z_][\w]*)\s*'
@@ -106,17 +106,17 @@ _PATTERNS = {
         ),
     ],
     'class': [
-        re.compile(r'^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)', re.M),
+        re.compile(r'^[ \t]*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)', re.M),
     ],
     'interface': [
-        re.compile(r'^\s*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)', re.M),
-        re.compile(r'^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*=', re.M),
+        re.compile(r'^[ \t]*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)', re.M),
+        re.compile(r'^[ \t]*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*=', re.M),
     ],
     'struct': [
-        re.compile(r'^\s*(?:pub\s+)?struct\s+([A-Za-z_][\w]*)', re.M),
+        re.compile(r'^[ \t]*(?:pub\s+)?struct\s+([A-Za-z_][\w]*)', re.M),
     ],
     'enum': [
-        re.compile(r'^\s*(?:export\s+)?enum\s+([A-Za-z_$][\w$]*)', re.M),
+        re.compile(r'^[ \t]*(?:export\s+)?enum\s+([A-Za-z_$][\w$]*)', re.M),
     ],
     'platform_channel': [
         re.compile(
@@ -130,29 +130,29 @@ _PATTERNS = {
 # in every language so `return save()` is not stored as a function definition.
 _CALL_SHAPED_FUNCTION_PATTERNS = frozenset(_PATTERNS["function"][-1:])
 
-_DART_EXPORT_PATTERN = re.compile(r"^\s*export\s+['\"]([^'\"]+)['\"]", re.M)
+_DART_EXPORT_PATTERN = re.compile(r"^[ \t]*export\s+['\"]([^'\"]+)['\"]", re.M)
 _DART_INVOKE_METHOD = re.compile(
     r"\.invokeMethod(?:<[^>]+>)?\(\s*['\"]([^'\"]+)['\"]",
     re.M,
 )
 
 _IMPORT_PATTERNS = [
-    re.compile(r'^\s*import\s+(?:[\w*{}\s,]+\s+from\s+)?[\'"]([^\'"]+)[\'"]', re.M),       # js/ts
-    re.compile(r'^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))', re.M),             # python
-    re.compile(r'^\s*import\s+[\'"]([^\'"]+)[\'"]', re.M),                               # dart side-effect
-    re.compile(r'^\s*#include\s+[<"]([^>"]+)[>"]', re.M),                                # c/cpp
-    re.compile(r'^\s*use\s+([\w:]+)', re.M),                                             # rust
-    re.compile(r'^\s*require\s*\(\s*[\'"]([^\'"]+)[\'"]', re.M),                         # commonjs
+    re.compile(r'^[ \t]*import\s+(?:[\w*{}\s,]+\s+from\s+)?[\'"]([^\'"]+)[\'"]', re.M),       # js/ts
+    re.compile(r'^[ \t]*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))', re.M),             # python
+    re.compile(r'^[ \t]*import\s+[\'"]([^\'"]+)[\'"]', re.M),                               # dart side-effect
+    re.compile(r'^[ \t]*#include\s+[<"]([^>"]+)[>"]', re.M),                                # c/cpp
+    re.compile(r'^[ \t]*use\s+([\w:]+)', re.M),                                             # rust
+    re.compile(r'^[ \t]*require\s*\(\s*[\'"]([^\'"]+)[\'"]', re.M),                         # commonjs
     # Go import paths. A slash keeps single-token standard-library names out.
     re.compile(
-        r'^\s*(?:import\s+)?"([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+)"',
+        r'^[ \t]*(?:import\s+)?"([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+)"',
         re.M,
     ),
 ]
 
 _EXPORT_PATTERNS = [
-    re.compile(r'^\s*export\s+(?:default\s+)?(?:class|function|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)', re.M),
-    re.compile(r'^\s*export\s*\{([^}]+)\}', re.M),
+    re.compile(r'^[ \t]*export\s+(?:default\s+)?(?:class|function|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)', re.M),
+    re.compile(r'^[ \t]*export\s*\{([^}]+)\}', re.M),
 ]
 
 _CONFIG_NAMES = {
@@ -191,15 +191,108 @@ def _is_dart_statement_match(text: str, pos: int) -> bool:
 # alone leaves every file "unchanged" and silently preserves stale symbols.
 # Fingerprinting the extraction rules makes that staleness detectable, so a
 # pattern edit forces a full re-extraction without anyone remembering to.
-_EXTRACTOR_REVISION = "7"
+_EXTRACTOR_REVISION = "8"
+
+
+# Declaration modifiers for Java and C#. `export` stays on the JavaScript patterns.
+_TYPE_MODIFIER = (
+    r"(?:public|protected|private|internal|static|sealed|abstract|partial|"
+    r"final|readonly|async|override|virtual|extern|volatile|synchronized|"
+    r"native|default|strictfp|required|unsafe|file|implicit|explicit)"
+)
+_DECLARATION_PREFIX = (
+    r"(?:@[\w$.]+(?:\([^)\n]*\))?\s*|\[[^\]\n]+\]\s*)*"
+    rf"(?:{_TYPE_MODIFIER}\s+)*"
+)
+_TS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".cjs")
+_JVM_EXTENSIONS = (".java", ".cs")
+
+_LANGUAGE_RULES = (
+    (
+        "const",
+        re.compile(
+            r"^[ \t]*(?:export\s+)?(?:declare\s+)?const\s+([A-Za-z_$][\w$]*)\b",
+            re.M,
+        ),
+        _TS_EXTENSIONS,
+    ),
+    (
+        "class",
+        re.compile(
+            rf"^[ \t]*{_DECLARATION_PREFIX}class\s+([A-Za-z_$][\w$]*)",
+            re.M,
+        ),
+        _JVM_EXTENSIONS,
+    ),
+    (
+        "interface",
+        re.compile(
+            rf"^[ \t]*{_DECLARATION_PREFIX}interface\s+([A-Za-z_$][\w$]*)",
+            re.M,
+        ),
+        _JVM_EXTENSIONS,
+    ),
+    (
+        "enum",
+        re.compile(
+            rf"^[ \t]*{_DECLARATION_PREFIX}enum\s+([A-Za-z_$][\w$]*)",
+            re.M,
+        ),
+        _JVM_EXTENSIONS,
+    ),
+    (
+        "class",
+        re.compile(
+            rf"^[ \t]*{_DECLARATION_PREFIX}record\s+(?:class\s+)?([A-Z][\w]*)",
+            re.M,
+        ),
+        (".cs",),
+    ),
+    (
+        "struct",
+        re.compile(
+            rf"^[ \t]*{_DECLARATION_PREFIX}record\s+struct\s+([A-Za-z_][\w]*)",
+            re.M,
+        ),
+        (".cs",),
+    ),
+    (
+        "function",
+        re.compile(
+            rf"^[ \t]*{_DECLARATION_PREFIX}(?:async\s+)?"
+            r"(?:[\w$.]+(?:<[^;{()\n]*>)?(?:\[\])?(?:\.\.\.)?\s+)+"
+            r"([A-Za-z_$][\w$]*)\s*(?:<[^;{()\n]+>\s*)?\(",
+            re.M,
+        ),
+        _JVM_EXTENSIONS,
+    ),
+    (
+        "function",
+        re.compile(
+            rf"^[ \t]*{_DECLARATION_PREFIX}([A-Z][\w$]*)\s*(?:<[^>()\n]+>\s*)?\(",
+            re.M,
+        ),
+        _JVM_EXTENSIONS,
+    ),
+)
+
+_DECLARATION_KEYWORDS = frozenset({
+    "if", "for", "while", "switch", "catch", "foreach", "lock", "using",
+    "fixed", "return", "new", "throw", "else", "do", "try", "class",
+    "interface", "enum", "record", "namespace", "import", "package",
+    "from", "var", "let", "const", "case", "goto", "sizeof", "typeof",
+})
 
 
 def _compute_extractor_fingerprint() -> str:
     """Stable short hash of every rule that influences symbol/import output."""
     parts: List[str] = [f"rev:{_EXTRACTOR_REVISION}"]
+    parts.append("extensions:" + ",".join(sorted(ALLOWED_EXTENSIONS)))
     for kind in sorted(_PATTERNS):
         for pat in _PATTERNS[kind]:
             parts.append(f"symbol:{kind}:{pat.pattern}")
+    for kind, pat, exts in _LANGUAGE_RULES:
+        parts.append(f"lang:{kind}:{','.join(exts)}:{pat.pattern}")
     for pat in _IMPORT_PATTERNS:
         parts.append(f"import:{pat.pattern}")
     for pat in _EXPORT_PATTERNS:
@@ -216,23 +309,149 @@ def _compute_extractor_fingerprint() -> str:
 INDEX_EXTRACTOR_VERSION = _compute_extractor_fingerprint()
 
 
+def _mask_comments_and_strings(text: str) -> str:
+    """Blank comments and quoted text without moving the remaining code.
+
+    Length and newlines stay put so a match index still refers to the
+    original source line. Declaration patterns run on this view so a
+    commented or quoted ``class`` is not stored as a symbol.
+    """
+    chars = list(text)
+    i = 0
+    n = len(chars)
+    while i < n:
+        c = chars[i]
+        nxt = chars[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            while i < n and chars[i] != "\n":
+                chars[i] = " "
+                i += 1
+            continue
+        if c == "/" and nxt == "*":
+            chars[i] = " "
+            chars[i + 1] = " "
+            i += 2
+            while i < n - 1 and not (chars[i] == "*" and chars[i + 1] == "/"):
+                if chars[i] != "\n":
+                    chars[i] = " "
+                i += 1
+            if i < n:
+                chars[i] = " "
+                i += 1
+            if i < n and chars[i] == "/":
+                chars[i] = " "
+                i += 1
+            continue
+        if c == "@" and nxt == '"':
+            chars[i] = " "
+            chars[i + 1] = " "
+            i += 2
+            while i < n:
+                if chars[i] == '"' and i + 1 < n and chars[i + 1] == '"':
+                    chars[i] = " "
+                    chars[i + 1] = " "
+                    i += 2
+                    continue
+                if chars[i] == '"':
+                    chars[i] = " "
+                    i += 1
+                    break
+                if chars[i] != "\n":
+                    chars[i] = " "
+                i += 1
+            continue
+        if c in {'"', "'", "`"} and c == '"' and text.startswith('"""', i):
+            for _ in range(3):
+                chars[i] = " "
+                i += 1
+            while i < n and not text.startswith('"""', i):
+                if chars[i] != "\n":
+                    chars[i] = " "
+                i += 1
+            for _ in range(3):
+                if i < n:
+                    chars[i] = " "
+                    i += 1
+            continue
+        if c in {'"', "'", "`"}:
+            quote = c
+            chars[i] = " "
+            i += 1
+            while i < n:
+                if chars[i] == "\\":
+                    chars[i] = " "
+                    i += 1
+                    if i < n and chars[i] != "\n":
+                        chars[i] = " "
+                        i += 1
+                    continue
+                if chars[i] == quote:
+                    chars[i] = " "
+                    i += 1
+                    break
+                if chars[i] != "\n":
+                    chars[i] = " "
+                i += 1
+            continue
+        i += 1
+    return "".join(chars)
+
+
+def _line_at(text: str, pos: int) -> str:
+    end = text.find("\n", pos)
+    if end == -1:
+        end = len(text)
+    start = text.rfind("\n", 0, pos) + 1
+    return text[start:end]
+
+
+def _preceding_word(text: str, pos: int) -> str:
+    chunk = text[:pos].rstrip()
+    if not chunk:
+        return ""
+    return chunk.split()[-1]
+
+
+def _constructor_line(line: str) -> bool:
+    """A constructor signature, not ``new Name(...);`` or a trailing call."""
+    brace = line.find("{")
+    arrow = line.find("=>")
+    semi = line.find(";")
+    body = brace if brace != -1 else arrow
+    if semi != -1 and (body == -1 or semi < body):
+        return False
+    return True
+
+
+def _append_symbol(symbols: List[Symbol], *, name: str, kind: str, file_path: str,
+                   line: int, exported: bool) -> None:
+    if not name or name in _DECLARATION_KEYWORDS:
+        return
+    symbols.append(Symbol(
+        name=name, kind=kind, file_path=file_path, line=line, exported=exported,
+    ))
+
+
 def _extract_symbols(text: str, file_path: str) -> List[Symbol]:
     symbols: List[Symbol] = []
-    is_dart = file_path.endswith('.dart')
+    suffix = Path(file_path).suffix.lower()
+    is_dart = suffix == ".dart"
+    masked = _mask_comments_and_strings(text)
     exported_names: Set[str] = set()
     for pat in _EXPORT_PATTERNS:
-        for m in pat.finditer(text):
+        for m in pat.finditer(masked):
             for name in m.group(1).split(','):
                 name = name.strip().split(' as ')[-1].strip()
                 if name:
                     exported_names.add(name)
     for kind, pats in _PATTERNS.items():
+        source = text if kind == "platform_channel" else masked
         for pat in pats:
-            for m in pat.finditer(text):
+            for m in pat.finditer(source):
                 name = m.group(1)
-                if kind == "function" and pat in _CALL_SHAPED_FUNCTION_PATTERNS and _is_dart_statement_match(text, m.start()):
+                if kind == "function" and pat in _CALL_SHAPED_FUNCTION_PATTERNS and _is_dart_statement_match(source, m.start()):
                     continue
-                if is_dart and kind == "function" and _is_dart_statement_match(text, m.start()):
+                if is_dart and kind == "function" and _is_dart_statement_match(source, m.start()):
                     continue
                 if kind == 'platform_channel':
                     display = f"channel:{name}"
@@ -241,21 +460,47 @@ def _extract_symbols(text: str, file_path: str) -> List[Symbol]:
                 exported = name in exported_names
                 if is_dart and kind in ('class', 'enum', 'function') and not exported:
                     exported = True
-                symbols.append(Symbol(
-                    name=display, kind=kind, file_path=file_path,
-                    line=_line_of(text, m.start()),
-                    exported=exported,
-                ))
+                _append_symbol(
+                    symbols, name=display, kind=kind, file_path=file_path,
+                    line=_line_of(text, m.start()), exported=exported,
+                )
+    declared_types = {
+        s.name for s in symbols if s.kind in {"class", "interface", "struct", "enum"}
+    }
+    constructor_rule = _LANGUAGE_RULES[-1][1]
+    for kind, pat, extensions in _LANGUAGE_RULES:
+        if suffix not in extensions:
+            continue
+        for m in pat.finditer(masked):
+            name = m.group(1)
+            if name in _DECLARATION_KEYWORDS:
+                continue
+            if kind == "function" and _preceding_word(masked, m.start(1)) in {
+                "record", "class", "interface", "enum", "struct", "new",
+                "return", "throw", "import", "package", "using", "namespace",
+            }:
+                continue
+            if pat is constructor_rule:
+                # Type rules run first, so a call named like an unknown type
+                # is not stored as a constructor.
+                if name not in declared_types:
+                    continue
+                if not _constructor_line(_line_at(masked, m.start())):
+                    continue
+            exported = name in exported_names
+            _append_symbol(
+                symbols, name=name, kind=kind, file_path=file_path,
+                line=_line_of(text, m.start()), exported=exported,
+            )
+            if kind in {"class", "interface", "struct", "enum"}:
+                declared_types.add(name)
     if is_dart:
         for m in _DART_INVOKE_METHOD.finditer(text):
             method = m.group(1)
-            symbols.append(Symbol(
-                name=f"invoke:{method}",
-                kind='platform_channel',
-                file_path=file_path,
-                line=_line_of(text, m.start()),
-                exported=True,
-            ))
+            _append_symbol(
+                symbols, name=f"invoke:{method}", kind="platform_channel",
+                file_path=file_path, line=_line_of(text, m.start()), exported=True,
+            )
     # Dedup by (name, kind), keeping the earliest line so a later false
     # match cannot replace a definition that appears first in the file.
     best = {}

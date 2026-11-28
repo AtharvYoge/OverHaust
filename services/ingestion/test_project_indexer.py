@@ -251,6 +251,238 @@ def test_file_limit_error_reports_dropped_count(monkeypatch):
         assert "dropped 2" in str(exc.value)
 
 
+def _names(index, path):
+    file_index = next(item for item in index.files if item.path == path)
+    return {(symbol.name, symbol.kind) for symbol in file_index.symbols}
+
+
+def test_typescript_constants_and_schema_declarations():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "ledger").mkdir()
+        (root / "ledger" / "forms.ts").write_text(
+            "export function openGate() { return 1; }\n"
+            "export class TideTable { read() { return 1; } }\n"
+            "export const HarborDraftSchema = z\n"
+            "  .strictObject({\n"
+            "    berth: z.string(),\n"
+            "  });\n"
+            "export const MaxDraftMeters: number = 12;\n"
+            "const inferredPierCount = 4;\n"
+            "export const launchHarbor = createHarbor({\n"
+            "  name: 'north',\n"
+            "});\n"
+            "export const pierMap: ReadonlyMap<string, number> = buildPierMap();\n"
+        )
+        idx = ProjectIndexer().index_project(str(root), "ledger")
+        assert _names(idx, "ledger/forms.ts") == {
+            ("openGate", "function"),
+            ("TideTable", "class"),
+            ("HarborDraftSchema", "const"),
+            ("MaxDraftMeters", "const"),
+            ("inferredPierCount", "const"),
+            ("launchHarbor", "const"),
+            ("pierMap", "const"),
+        }
+
+
+def test_java_and_csharp_declarations():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "glow").mkdir()
+        (root / "storage").mkdir()
+        (root / "glow" / "Base.java").write_text(
+            "package glow;\n"
+            "public abstract class LumenApplication {\n"
+            "    public LumenApplication(String room) {\n"
+            "    }\n"
+            "    public final List<Map<String, Integer>> brightness() {\n"
+            "        return List.of();\n"
+            "    }\n"
+            "    protected void pulse()\n"
+            "    {\n"
+            "    }\n"
+            "    static void dim() {\n"
+            "    }\n"
+            "}\n"
+            "class Shade {\n"
+            "    void lower() {\n"
+            "    }\n"
+            "}\n"
+            "public interface PowerSwitch {\n"
+            "    void toggle();\n"
+            "}\n"
+            "public enum Filament {\n"
+            "    WARM\n"
+            "}\n"
+        )
+        (root / "storage" / "Keeper.cs").write_text(
+            "namespace Lantern.Storage;\n"
+            "public sealed partial class VaultKeeper {\n"
+            "    public VaultKeeper(string name) {}\n"
+            "    public static async Task<List<string>> UnsealVaultAsync<T>() {\n"
+            "        return new List<string>();\n"
+            "    }\n"
+            "    internal void Seal() {}\n"
+            "}\n"
+            "public interface IKeyRing {\n"
+            "    void Rotate();\n"
+            "}\n"
+            "public record KeyCard(string Id);\n"
+            "public readonly record struct WaxSeal(int Grams);\n"
+        )
+        idx = ProjectIndexer().index_project(str(root), "typed")
+        assert _names(idx, "glow/Base.java") == {
+            ("LumenApplication", "class"),
+            ("LumenApplication", "function"),
+            ("brightness", "function"),
+            ("pulse", "function"),
+            ("dim", "function"),
+            ("Shade", "class"),
+            ("lower", "function"),
+            ("PowerSwitch", "interface"),
+            ("toggle", "function"),
+            ("Filament", "enum"),
+        }
+        assert _names(idx, "storage/Keeper.cs") == {
+            ("VaultKeeper", "class"),
+            ("VaultKeeper", "function"),
+            ("UnsealVaultAsync", "function"),
+            ("Seal", "function"),
+            ("IKeyRing", "interface"),
+            ("Rotate", "function"),
+            ("KeyCard", "class"),
+            ("WaxSeal", "struct"),
+        }
+
+
+def test_declaration_patterns_ignore_calls_comments_and_strings():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "ledger").mkdir()
+        (root / "glow").mkdir()
+        (root / "storage").mkdir()
+        (root / "ledger" / "noise.ts").write_text(
+            "// export const GhostSchema = z.object({})\n"
+            "/*\n"
+            "export const BlockedSchema = z.object({})\n"
+            "*/\n"
+            "const label = \"export const PhantomSchema = 1\";\n"
+            "import { createHarbor } from \"./forms\";\n"
+            "const built = new TideTable();\n"
+            "const called = openGate();\n"
+            "const member = built.read();\n"
+            "const reference = TideTable;\n"
+        )
+        (root / "glow" / "Noise.java").write_text(
+            "package glow;\n"
+            "// public class GhostLamp {}\n"
+            "import glow.LumenApplication;\n"
+            "public class Notes {\n"
+            "    void demo() {\n"
+            "        LumenApplication lamp = new LumenApplication(\"hall\");\n"
+            "        lamp.dim();\n"
+            "        String text = \"public class FakeLamp {}\";\n"
+            "        Filament warm = Filament.WARM;\n"
+            "    }\n"
+            "}\n"
+        )
+        (root / "storage" / "Noise.cs").write_text(
+            "// public class GhostVault {}\n"
+            "using Lantern.Storage;\n"
+            "public class Notes {\n"
+            "    public void Demo() {\n"
+            "        var card = new KeyCard(\"a\");\n"
+            "        card.Rotate();\n"
+            "        var text = \"public sealed class FakeVault {}\";\n"
+            "        VaultKeeper vault = null;\n"
+            "    }\n"
+            "}\n"
+        )
+        idx = ProjectIndexer().index_project(str(root), "noise")
+        assert _names(idx, "ledger/noise.ts") == {
+            ("label", "const"),
+            ("built", "const"),
+            ("called", "const"),
+            ("member", "const"),
+            ("reference", "const"),
+        }
+        assert _names(idx, "glow/Noise.java") == {
+            ("Notes", "class"),
+            ("demo", "function"),
+        }
+        assert _names(idx, "storage/Noise.cs") == {
+            ("Notes", "class"),
+            ("Demo", "function"),
+        }
+
+
+def test_cjs_files_are_indexed_and_updated_incrementally():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "runtime").mkdir()
+        (root / "runtime" / "pier.cjs").write_text(
+            "const { createHarbor } = require('./forms');\n"
+            "const PierLimit = 3;\n"
+            "function moorBarge() { return 1; }\n"
+            "module.exports = { moorBarge };\n"
+        )
+        indexer = ProjectIndexer()
+        first = indexer.index_project(str(root), "pier")
+        assert "runtime/pier.cjs" in {item.path for item in first.files}
+        assert _names(first, "runtime/pier.cjs") == {
+            ("PierLimit", "const"),
+            ("moorBarge", "function"),
+        }
+        (root / "runtime" / "winch.cjs").write_text(
+            "function haulLine() { return 2; }\n"
+        )
+        diff = indexer.diff_project(first)
+        assert diff["added"] == ["runtime/winch.cjs"]
+        assert diff["modified"] == []
+        second = indexer.apply_diff(first, diff)
+        assert _names(second, "runtime/pier.cjs") == {
+            ("PierLimit", "const"),
+            ("moorBarge", "function"),
+        }
+        assert _names(second, "runtime/winch.cjs") == {("haulLine", "function")}
+
+
+def test_comment_and_string_masking_keeps_declaration_lines():
+    """Masking blanks comments and quotes without shifting later declarations."""
+    from services.ingestion.project_indexer import (
+        _extract_symbols,
+        _mask_comments_and_strings,
+    )
+
+    text = (
+        "// export class GhostEngine {}\n"
+        "/*\n"
+        "export class BlockedEngine {}\n"
+        "*/\n"
+        "const note = \"export class QuotedEngine {}\";\n"
+        "\n"
+        "export class HarborEngine {\n"
+        "  dispatch() { return 1; }\n"
+        "}\n"
+    )
+    masked = _mask_comments_and_strings(text)
+    assert len(masked) == len(text)
+    assert masked.count("\n") == text.count("\n")
+    assert "GhostEngine" not in masked
+    assert "BlockedEngine" not in masked
+    assert "QuotedEngine" not in masked
+    symbols = {symbol.name: symbol for symbol in _extract_symbols(text, "harbor/engine.ts")}
+    assert "GhostEngine" not in symbols
+    assert "BlockedEngine" not in symbols
+    assert "QuotedEngine" not in symbols
+    assert symbols["HarborEngine"].kind == "class"
+    assert symbols["HarborEngine"].line == 7
+    assert text.splitlines()[symbols["HarborEngine"].line - 1].find("HarborEngine") == (
+        masked.splitlines()[symbols["HarborEngine"].line - 1].find("HarborEngine")
+    )
+
+
 if __name__ == "__main__":
     print("Running project ingestion tests...\n")
     test_index_basic_tree()
