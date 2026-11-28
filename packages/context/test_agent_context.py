@@ -694,6 +694,16 @@ def test_unresolved_indirect_call_is_not_proof_of_absence():
     )
 
 
+def test_omitted_process_files_keep_confidence_low():
+    from packages.context.agent_context import _note_for_omitted_process_files, _confidence_label
+
+    note = _note_for_omitted_process_files("", ["src/lane.py"], False)
+    assert "omitted" in note.lower()
+    assert _confidence_label(False, note) == "low"
+    assert _note_for_omitted_process_files("", [], False) == ""
+    assert _note_for_omitted_process_files("already", ["src/lane.py"], True) == "already"
+
+
 def test_unresolved_flow_note_stays_low_confidence():
     from packages.context.agent_context import _FLOW_LIMIT_NOTES, _confidence_label
 

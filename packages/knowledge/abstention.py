@@ -417,6 +417,23 @@ def _execution_flow_note(scored: List[Any]) -> str:
     return ""
 
 
+def _action_stems(word: str) -> set:
+    """Stems of a verb such as generated, created, or dispatched.
+
+    ``generated`` yields ``generate``. A shorter piece such as ``cat`` inside
+    ``category`` is not produced here.
+    """
+    low = (word or "").lower()
+    stems = set()
+    if low.endswith("ed") and len(low) > 4:
+        stems.add(low[:-1])
+        stems.add(low[:-2])
+    if low.endswith("ing") and len(low) > 5:
+        stems.add(low[:-3])
+        stems.add(low[:-3] + "e")
+    return {stem for stem in stems if len(stem) >= 4}
+
+
 def _general_retrieval_note(query: str, scored: List[Any]) -> str:
     """A named symbol or module can answer a general question.
 
@@ -426,6 +443,7 @@ def _general_retrieval_note(query: str, scored: List[Any]) -> str:
     evidence of a weak match.
     """
     from packages.retrieval.index_ranking import (
+        _definition_tokens,
         _name_tokens,
         _word_forms,
         is_test_reference_path,
@@ -438,6 +456,7 @@ def _general_retrieval_note(query: str, scored: List[Any]) -> str:
     exact_path = False
     saw_breakdown = False
     same_name: Dict[str, set] = {}
+    operation_paths: set = set()
     pattern = re.compile(r"(?:keyword|symbol name|qualified symbol) '([^']+)'")
     for hit in scored:
         meta = _metadata(hit)
@@ -467,6 +486,23 @@ def _general_retrieval_note(query: str, scored: List[Any]) -> str:
             ident.lower() in tokens and name.lower() != ident.lower() for ident in identifiers
         ):
             saw_breakdown = True
+        pieces = _definition_tokens(name) if name else set()
+        subject_parts = set()
+        action_parts = set()
+        for ident in identifiers:
+            ident_parts = _definition_tokens(ident)
+            if ident_parts and ident_parts <= pieces and ident.lower() != name.lower():
+                subject_parts.update(ident_parts)
+            action_parts.update(_action_stems(ident) & pieces)
+        # The subject and the verb must be different whole tokens of one symbol.
+        if subject_parts - action_parts and action_parts - subject_parts and not is_test_reference_path(path):
+            operation_paths.add(path)
+    if len(operation_paths) > 1:
+        return (
+            "Low confidence — more than one definition matches the requested symbol."
+        )
+    if len(operation_paths) == 1:
+        exact_symbol = True
     if any(len(paths) > 1 for paths in same_name.values()):
         return (
             "Low confidence — more than one definition matches the requested symbol."
@@ -721,7 +757,11 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
     if note:
         return _downgrade_documentation(query, path, structural, _partial(note))
 
-    if low_trust_only:
+    unique_entry = (
+        structural == "application_entry"
+        and _structural_entry_note(query, scored_trusted) == ""
+    )
+    if low_trust_only and not unique_entry:
         note = "Low confidence — only available source"
         if any("Low confidence" in r for r in getattr(top, "trust_reasons", [])):
             note = "Low confidence — only available source"

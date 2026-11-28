@@ -536,7 +536,26 @@ def test_unique_launcher_passes_the_trust_floor():
         "Where does this application start?",
     )
     assert assessment["insufficient_evidence"] is False
-    assert _label(assessment) == "low"
+    assert assessment["evidence_note"] == ""
+    assert _label(assessment) == "high"
+
+
+def test_generated_subject_token_is_not_a_partial_match():
+    assessment = assess_evidence(
+        [_hit(8.0, ["keyword 'manifest'"], path="src/manifest.ts", symbol="generateManifest", kind="function")],
+        "Where is the manifest generated?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert assessment["evidence_note"] == ""
+    assert _label(assessment) == "high"
+
+
+def test_short_token_inside_a_longer_word_stays_low():
+    assessment = assess_evidence(
+        [_hit(4.0, ["keyword 'cat'"], path="src/decoy.ts", symbol="categoryHelper", kind="function")],
+        "Where is the cat generated?",
+    )
+    assert _label(assessment) != "high"
 
 
 def test_entry_role_does_not_answer_a_missing_symbol():

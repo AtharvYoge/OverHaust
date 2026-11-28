@@ -394,6 +394,20 @@ _SEVERAL_IMPLEMENTATIONS_NOTE = (
 _NO_RELATIONSHIP_NOTE = (
     "Needs more information — no verified execution relationship was found."
 )
+_CONTEXT_OMITTED_NOTE = (
+    "Low confidence — the context budget omitted later verified process files."
+)
+
+
+def _note_for_omitted_process_files(evidence_note: str, omitted: List[str], insufficient: bool) -> str:
+    """A finished trace is not high confidence when process files were left out."""
+    if insufficient or not omitted:
+        return evidence_note
+    if "low confidence" not in (evidence_note or "").lower():
+        return _CONTEXT_OMITTED_NOTE
+    if "omitted" not in evidence_note.lower():
+        return (evidence_note + " " + _CONTEXT_OMITTED_NOTE).strip()
+    return evidence_note
 
 
 def _flow_identifiers(prompt: str) -> List[str]:
@@ -1330,6 +1344,9 @@ def assemble_agent_context(
                     and _several_matching_implementations(relevant_symbols)
                 ):
                     evidence_note = _SEVERAL_IMPLEMENTATIONS_NOTE
+            evidence_note = _note_for_omitted_process_files(
+                evidence_note, omitted, insufficient,
+            )
 
     summary = _build_summary(relevant_symbols, relevant_files, insufficient)
     context_text = _build_context_text(
