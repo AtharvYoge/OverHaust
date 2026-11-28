@@ -151,6 +151,13 @@ def _index_tokens(text: str) -> set:
         tokens.add(ident.lower())
         separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", ident).replace("_", " ")
         tokens.update(re.findall(r"[a-z0-9]+", separated.lower()))
+        # ``harbor_engine`` is the same identifier as the query token
+        # ``harborengine``. The parts stay separate so ``point`` does not
+        # match ``pointer``.
+        if "_" in ident:
+            stripped = ident.replace("_", "").lower()
+            if len(stripped) >= 3:
+                tokens.add(stripped)
     return tokens
 
 
@@ -331,6 +338,7 @@ def score_index_record(
         reasons,
         path_only_match=path_only,
         is_config=is_config,
+        symbol_kind=symbol_kind,
     )
     anchor, anchor_reasons = semantic_anchor_adjustment(
         query, path, symbol_name, adjusted,

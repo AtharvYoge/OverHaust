@@ -11,7 +11,11 @@ architecture overview) and general retrieval multiply non-core paths by
 docs, benchmarks, fixtures, generated code, and stylesheets. Docs stay
 unpenalized on overview questions and when the question asks about
 documentation. Stylesheets stay unpenalized when the question asks about
-styling. A file the question names is not penalized.
+styling. Tests stay unpenalized when the question asks for a test.
+A file the question names is not penalized. A question that asks for
+tests, examples, plugins, or documentation keeps that family competitive,
+and an exact declared symbol outranks a reference when the question asks
+where that symbol is defined, declared, or implemented.
 """
 
 from __future__ import annotations
@@ -560,7 +564,7 @@ def _query_targets_docs(query: str, structural: str = "") -> bool:
     if structural == "overview":
         return True
     return bool(re.search(
-        r"\b(readme|changelog|docs?|documentation|markdown)\b",
+        r"\b(readme|changelog|docs?|documentation|documented|markdown)\b",
         query or "",
         re.I,
     ))
@@ -589,6 +593,88 @@ def _query_targets_style(query: str) -> bool:
     return bool(re.search(r"\b(css|scss|stylesheets?|styling)\b", query or "", re.I))
 
 
+_EXAMPLE_DIRS = frozenset({
+    "example", "examples", "sample", "samples", "demo", "demos",
+})
+_PLUGIN_DIRS = frozenset({
+    "plugin", "plugins", "extension", "extensions",
+})
+_DEFINITION_KINDS = frozenset({
+    "class", "function", "method", "interface", "struct", "enum",
+    "const", "type", "trait", "record",
+})
+_REQUESTED_FAMILIES = frozenset({"test", "example", "plugin", "documentation"})
+
+
+def path_source_family(path: str) -> str:
+    """Family used when a question asks for tests, examples, plugins, or docs.
+
+    This does not decide that a directory is non-core. A plugin or UI file
+    can still hold the definition the question asked for.
+    """
+    if is_test_reference_path(path):
+        return "test"
+    if is_documentation_path(path):
+        return "documentation"
+    parts = (path or "").replace("\\", "/").lower().split("/")[:-1]
+    if any(part in _EXAMPLE_DIRS for part in parts):
+        return "example"
+    if any(part in _PLUGIN_DIRS for part in parts):
+        return "plugin"
+    return "source"
+
+
+def query_source_preference(query: str) -> str:
+    """What kind of file the question is asking to see.
+
+    Test, example, plugin, and documentation requests are checked before
+    definition wording so "where is HarborEngine tested?" stays a test
+    question. Empty means no family preference.
+    """
+    text = query or ""
+    # "tested" and "which test verifies" ask for a test file. A bare
+    # "test" does not: "call in the dart flow test" names a subject.
+    if re.search(
+        r"\b(?:tested|testing)\b|\b(?:which|what)\s+tests?\b|\btests?\s+(?:for|of|that|verif)",
+        text,
+        re.I,
+    ):
+        return "test"
+    if re.search(r"\bexamples?\b|\binstantiated\b", text, re.I):
+        return "example"
+    if re.search(r"\bplugins?\b", text, re.I):
+        return "plugin"
+    if re.search(r"\b(?:documented|documentation|docs?|readme)\b", text, re.I):
+        return "documentation"
+    if re.search(r"\b(?:organized|organisation|organization|architecture)\b", text, re.I):
+        return "architecture"
+    if re.search(
+        r"\b(?:defined|definition|declared|declaration|declares|implemented|implementation)\b",
+        text,
+        re.I,
+    ):
+        return "definition"
+    return ""
+
+
+def exact_symbol_definition(symbol: str, kind: str, query: str) -> bool:
+    """True when this symbol is the identifier the question names.
+
+    ``HarborEnginePool`` does not satisfy a question about ``HarborEngine``.
+    """
+    if not symbol or (kind or "").lower() not in _DEFINITION_KINDS:
+        return False
+    folded = symbol.lower().replace("_", "")
+    for name in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", query or ""):
+        if len(name) < 3:
+            continue
+        if not any(c.isupper() for c in name[1:]) and "_" not in name:
+            continue
+        if name.lower().replace("_", "") == folded:
+            return True
+    return False
+
+
 def is_non_core_path(path: str, query: str = "", structural: str = "") -> bool:
     """True when a structural query should down-rank this path.
 
@@ -603,7 +689,8 @@ def is_non_core_path(path: str, query: str = "", structural: str = "") -> bool:
     if stem and _query_names(query, stem):
         return False
     if is_test_reference_path(path) or "_test." in name or name.endswith("_test"):
-        return True
+        # A question that asks for the test is answered by the test file.
+        return query_source_preference(query) != "test"
     if (
         any(part in _DOC_DIRS for part in dirs)
         or name.endswith(".md")
@@ -1488,6 +1575,7 @@ def adjust_index_score(
     *,
     path_only_match: bool,
     is_config: bool = False,
+    symbol_kind: str = "",
 ) -> Tuple[float, List[str]]:
     """Apply deterministic penalties and domain boosts to a base keyword score."""
     if base_score <= 0:
@@ -1496,6 +1584,10 @@ def adjust_index_score(
     score = base_score
     out = list(reasons)
     sym = symbol_name or ""
+    preference = query_source_preference(query)
+    family = path_source_family(file_path)
+    requested_family = preference in _REQUESTED_FAMILIES and preference == family
+    architecture_doc = preference == "architecture" and family == "documentation"
 
     if is_generic_symbol(sym, file_path) or is_generic_path(file_path):
         penalty = get_index_generic_penalty()
@@ -1514,9 +1606,13 @@ def adjust_index_score(
         sym_match = sym and any(
             t.lower() in sym.lower() for t in intent.domain_terms if len(t) >= 3
         )
-        if not sym_match and domain_hits < 2:
+        keep_named_source = requested_family or (architecture_doc and domain_hits >= 2)
+        if not sym_match and domain_hits < 2 and not requested_family:
             score = 0.0
             out.append("filtered: weak path-only match")
+        elif keep_named_source:
+            if architecture_doc and domain_hits >= 2:
+                out.append("anchor: repository organization")
         else:
             score *= 0.4
             out.append("demoted: path-only match")
@@ -1536,10 +1632,25 @@ def adjust_index_score(
         score > 0
         and structural_query_penalizes_non_core(query, intent)
         and is_non_core_path(file_path, query, structural)
+        and not requested_family
+        and not architecture_doc
     ):
         penalty = get_non_core_penalty()
         score *= penalty
         out.append(f"penalized: non-core path x{penalty:.2f}")
+
+    if requested_family and score > 0:
+        score += 4.0
+        out.append(f"anchor: requested {preference}")
+
+    if (
+        preference == "definition"
+        and score > 0
+        and structural not in {"symbol_definition", "schema"}
+        and exact_symbol_definition(sym, symbol_kind, query)
+    ):
+        score += 4.0
+        out.append("anchor: exact definition")
 
     return max(score, 0.0), out
 

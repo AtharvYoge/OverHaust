@@ -10,7 +10,11 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from packages.memory.memory_store import MemoryStore
 from services.ingestion.index_store import ProjectIndexStore
-from packages.retrieval.index_retrieval import search_index_keyword, search_index_records
+from packages.retrieval.index_retrieval import (
+    score_index_record,
+    search_index_keyword,
+    search_index_records,
+)
 from packages.context.relevance import ScoredMemory
 from packages.retrieval.index_ranking import (
     adjust_index_score,
@@ -250,3 +254,143 @@ def test_flow_seed_prefers_service_over_test():
         reasons=[],
     )
     assert flow_seed_score(query, core) > flow_seed_score(query, test_hit)
+
+
+def _indexed_text(path: str, rest: str = "") -> str:
+    leading = path.replace("/", " ").replace("_", " ")
+    return f"{leading} {rest}".strip()
+
+
+def test_declared_symbol_outranks_an_importing_example():
+    query = "Which file declares HarborEngine?"
+    definition, definition_reasons = score_index_record(
+        query,
+        _indexed_text("packages/harbor_core/harbor_engine.py", "HarborEngine dispatch_cargo"),
+        "packages/harbor_core/harbor_engine.py",
+        symbol_name="HarborEngine",
+        symbol_kind="class",
+    )
+    example, _example_reasons = score_index_record(
+        query,
+        _indexed_text("examples/sample_dispatch.py", "sample harbor_core.harbor_engine"),
+        "examples/sample_dispatch.py",
+    )
+    assert definition > example
+    assert any("exact definition" in reason for reason in definition_reasons)
+
+
+def test_test_query_ranks_the_test_above_the_definition():
+    query = "Where is HarborEngine tested?"
+    definition, _ = score_index_record(
+        query,
+        _indexed_text("packages/harbor_core/harbor_engine.py", "HarborEngine dispatch_cargo"),
+        "packages/harbor_core/harbor_engine.py",
+        symbol_name="HarborEngine",
+        symbol_kind="class",
+    )
+    test_score, test_reasons = score_index_record(
+        query,
+        _indexed_text(
+            "tests/test_harbor_engine.py",
+            "test_dispatch_cargo harbor_core.harbor_engine",
+        ),
+        "tests/test_harbor_engine.py",
+    )
+    assert test_score > definition
+    assert any("requested test" in reason for reason in test_reasons)
+    assert not any("non-core" in reason for reason in test_reasons)
+
+
+def test_example_query_prefers_the_example_file():
+    query = "Show an example of using HarborEngine."
+    definition, _ = score_index_record(
+        query,
+        _indexed_text("packages/harbor_core/harbor_engine.py", "HarborEngine"),
+        "packages/harbor_core/harbor_engine.py",
+        symbol_name="HarborEngine",
+        symbol_kind="class",
+    )
+    example, example_reasons = score_index_record(
+        query,
+        _indexed_text("examples/sample_dispatch.py", "sample harbor_core.harbor_engine"),
+        "examples/sample_dispatch.py",
+    )
+    assert example > definition
+    assert any("requested example" in reason for reason in example_reasons)
+
+
+def test_documented_query_prefers_the_usage_doc():
+    query = "Where is HarborEngine usage documented?"
+    definition, _ = score_index_record(
+        query,
+        _indexed_text("packages/harbor_core/harbor_engine.py", "HarborEngine"),
+        "packages/harbor_core/harbor_engine.py",
+        symbol_name="HarborEngine",
+        symbol_kind="class",
+    )
+    doc, doc_reasons = score_index_record(
+        query,
+        _indexed_text("docs/usage.md"),
+        "docs/usage.md",
+    )
+    assert doc > definition
+    assert any("requested documentation" in reason for reason in doc_reasons)
+
+
+def test_organization_query_prefers_the_matching_document():
+    query = "How is the harbor management system organized?"
+    doc, doc_reasons = score_index_record(
+        query,
+        _indexed_text("docs/harbor_management.md"),
+        "docs/harbor_management.md",
+    )
+    source, _ = score_index_record(
+        query,
+        _indexed_text("packages/harbor_core/harbor_engine.py", "HarborEngine"),
+        "packages/harbor_core/harbor_engine.py",
+        symbol_name="HarborEngine",
+        symbol_kind="class",
+    )
+    assert doc > source
+    assert any("repository organization" in reason for reason in doc_reasons)
+
+
+def test_plugin_query_prefers_the_plugin_file():
+    query = "Where does the weather plugin integrate with HarborEngine?"
+    plugin, plugin_reasons = score_index_record(
+        query,
+        _indexed_text("plugins/weather/bridge.py", "WeatherBridge harbor_core.harbor_engine"),
+        "plugins/weather/bridge.py",
+        symbol_name="WeatherBridge",
+        symbol_kind="class",
+    )
+    definition, _ = score_index_record(
+        query,
+        _indexed_text("packages/harbor_core/harbor_engine.py", "HarborEngine"),
+        "packages/harbor_core/harbor_engine.py",
+        symbol_name="HarborEngine",
+        symbol_kind="class",
+    )
+    assert plugin > definition
+    assert any("requested plugin" in reason for reason in plugin_reasons)
+
+
+def test_a_subject_named_test_is_not_a_test_request():
+    from packages.retrieval.index_ranking import query_source_preference
+
+    query = "what does OverhaustAgent.get_relevant_context call in the dart flow test?"
+    assert query_source_preference(query) == ""
+    assert query_source_preference("Where is HarborEngine tested?") == "test"
+    assert query_source_preference("Which test verifies DispatchCargo?") == "test"
+
+
+def test_unrelated_name_does_not_score_a_core_symbol():
+    score, reasons = score_index_record(
+        "Does this project include a VulkanTideRenderer?",
+        _indexed_text("packages/harbor_core/harbor_engine.py", "HarborEngine"),
+        "packages/harbor_core/harbor_engine.py",
+        symbol_name="HarborEngine",
+        symbol_kind="class",
+    )
+    assert score == 0.0
+    assert reasons == []

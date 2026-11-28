@@ -217,9 +217,10 @@ def get_non_core_penalty() -> float:
     ``overview``), or general retrieval. Paths that match tests, docs,
     benchmarks, fixtures, generated code, or stylesheets are penalized.
     Docs and markdown stay unpenalized when they are the primary target
-    (overview questions, or a question that asks about docs). Stylesheets
-    stay unpenalized when the question is about styling. A file the
-    question names is not penalized.
+    (overview questions, or a question that asks about docs). Tests stay
+    unpenalized when the question asks for a test. Stylesheets stay
+    unpenalized when the question is about styling. A file the question
+    names is not penalized.
     """
     value = _float_env("OVERHAUST_NON_CORE_PENALTY", 0.35)
     return min(1.0, max(0.0, value))

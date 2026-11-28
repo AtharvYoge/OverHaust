@@ -551,9 +551,18 @@ def _prioritize_implementation_hits(
     task_type: str,
     max_files: int,
     max_symbols: int,
+    prompt: str = "",
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Prefer implementation paths over tests/benchmark fixtures in packaged context."""
-    del task_type  # retained for call-site compatibility; demotion is always applied
+    """Prefer implementation paths over tests/benchmark fixtures in packaged context.
+
+    A question that asks for the test keeps the retrieval order. The test
+    file is the answer, so it stays ahead of the implementation.
+    """
+    del task_type  # retained for call-site compatibility
+    from packages.retrieval.index_ranking import query_source_preference
+
+    if query_source_preference(prompt) == "test":
+        return files[:max_files], symbols[:max_symbols]
 
     primary_files = [f for f in files if not _is_secondary_context_path(f.get("path", ""))]
     secondary_files = [f for f in files if _is_secondary_context_path(f.get("path", ""))]
@@ -1067,6 +1076,7 @@ def assemble_agent_context(
             task_analysis.get("task_type", "general"),
             max_files,
             max_symbols,
+            prompt,
         )
 
         seen_evidence: set = set()

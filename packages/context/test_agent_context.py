@@ -603,6 +603,29 @@ def test_prioritize_demotes_tests_and_benchmark_runs():
     }
 
 
+def test_test_question_keeps_the_test_file_first():
+    from packages.context.agent_context import _prioritize_implementation_hits
+
+    files = [
+        {"path": "tests/test_harbor_engine.py", "relevance_score": 6.5},
+        {"path": "packages/harbor_core/harbor_engine.py", "relevance_score": 3.5},
+    ]
+    symbols = [
+        {"name": "test_dispatch_cargo", "file": "tests/test_harbor_engine.py"},
+        {"name": "HarborEngine", "file": "packages/harbor_core/harbor_engine.py"},
+    ]
+    ordered_files, ordered_symbols = _prioritize_implementation_hits(
+        files,
+        symbols,
+        "general",
+        max_files=2,
+        max_symbols=2,
+        prompt="Where is HarborEngine tested?",
+    )
+    assert ordered_files[0]["path"] == "tests/test_harbor_engine.py"
+    assert ordered_symbols[0]["name"] == "test_dispatch_cargo"
+
+
 def test_change_oriented_prompt_classified_as_development():
     from packages.context.agent_context import _analyze_task
 
