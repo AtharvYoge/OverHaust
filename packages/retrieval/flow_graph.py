@@ -70,6 +70,11 @@ _FORWARD_PHRASES = (
     "flow",
     "happen",
     "happens",
+    "process start",
+    "functions are called",
+    "function is called",
+    "called during",
+    "lead to",
 )
 
 _DELIVERY_PHRASES = (

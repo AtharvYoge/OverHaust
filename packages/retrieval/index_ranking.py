@@ -321,7 +321,12 @@ _ENTRY_EFFECT_QUERY = re.compile(
 )
 _EXECUTION_FLOW_QUERY = re.compile(
     r"\bexecution flow\b|\bcall flow\b|\btrace the\b|\bhow does\b.{0,60}\bflow\b|"
-    r"\bwhat happens after\b",
+    r"\bwhat happens after\b|"
+    r"\bhow does\b.{0,80}\b(?:become|becomes|lead|leads)\b|"
+    r"\bwhere does\b.{0,50}\bprocess\b.{0,30}\bstart\b|"
+    r"\bhow\b.{0,50}\bprocessed\b|"
+    r"\bwhich\b.{0,40}\bfunctions?\b.{0,40}\bcalled\b|"
+    r"\bwhat\b.{0,30}\bfunctions?\b.{0,40}\bcalled\b",
     re.I,
 )
 _UNAVAILABLE_QUERY = re.compile(

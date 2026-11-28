@@ -57,6 +57,31 @@ def test_should_include_code_flow_auto():
     )
 
 
+def test_flow_question_accepts_process_phrasing_and_rejects_lookups():
+    positives = [
+        "How does a berth request become a cargo assignment?",
+        "Where does the process start?",
+        "What happens after a vessel arrives?",
+        "How is a request processed?",
+        "How does an operation lead to an outcome?",
+        "Which functions are called during an operation?",
+        "How does a food order reach the kitchen?",
+    ]
+    negatives = [
+        "Where is HarborEngine defined?",
+        "How is the harbor management system organized?",
+        "Where is HarborEngine usage documented?",
+        "What is the startup process?",
+        "How do I start the service?",
+        "Where is the cache configured?",
+        "Show an example of using HarborEngine.",
+    ]
+    for prompt in positives:
+        assert should_include_code_flow(prompt, "auto", RELEVANCE_SUFFICIENT + 0.1), prompt
+    for prompt in negatives:
+        assert not should_include_code_flow(prompt, "auto", RELEVANCE_SUFFICIENT + 0.1), prompt
+
+
 def test_assemble_agent_context_abstains_on_unrelated(temp_store, monkeypatch, tmp_path):
     monkeypatch.setenv("OVERHAUST_METER_PATH", str(tmp_path / "meter.json"))
     temp_store.add_project("abstain-p", "Abstain", "", "")

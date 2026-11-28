@@ -283,16 +283,43 @@ def list_projects_for_agent(memory_store=None) -> List[Dict[str, Any]]:
     return projects
 
 
+_FLOW_EXCLUSION = re.compile(
+    r"\b(?:defined|definition|declared|declaration|documented|documentation|"
+    r"configured|configuration|organized|organisation|organization|"
+    r"architecture|overview)\b",
+    re.I,
+)
+_FLOW_PROCESS = re.compile(
+    r"\bhow does\b.{0,80}\b(?:become|becomes|lead|leads|flow|work|reach|get|send|pass|move)\b|"
+    r"\bwhere does\b.{0,50}\bprocess\b.{0,30}\bstart\b|"
+    r"\bwhat happens after\b|"
+    r"\bhow\b.{0,50}\bprocessed\b|"
+    r"\bwhich\b.{0,40}\bfunctions?\b.{0,40}\bcalled\b|"
+    r"\bwhat\b.{0,30}\bfunctions?\b.{0,40}\bcalled\b",
+    re.I,
+)
+
+
 def _is_flow_question(prompt: str) -> bool:
-    """True when the prompt asks about process/path, not implementation."""
-    q = (prompt or "").lower()
+    """True when the prompt asks how a process runs, not what a symbol is.
+
+    A question that only contains "how", "start", or "process" is not a flow.
+    Definitions, architecture overviews, documentation, and configuration
+    requests stay out of the tracer.
+    """
+    text = prompt or ""
+    if _FLOW_EXCLUSION.search(text):
+        return False
+    if _FLOW_PROCESS.search(text):
+        return True
+    words = set(re.findall(r"[a-z]+", text.lower()))
     return (
-        ("how" in q and any(w in q for w in (
+        ("how" in words and bool(words & {
             "reach", "flow", "work", "get", "send", "pass", "move",
-        )))
-        or ("where" in q and any(w in q for w in (
+        }))
+        or ("where" in words and bool(words & {
             "sent", "routed", "handled", "processed", "go", "reach",
-        )))
+        }))
     )
 
 
