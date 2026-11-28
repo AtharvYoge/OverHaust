@@ -117,6 +117,10 @@ class CodeFlowResult:
     supporting_steps: List[FlowStep] = field(default_factory=list)
     truncated: bool = False
     truncation_reason: str = ""
+    termination: str = ""
+    trace_complete: bool = False
+    expansions: int = 0
+    duplicate_scans: int = 0
 
 
 class FlowBudget:
@@ -127,15 +131,16 @@ class FlowBudget:
     later breach.
     """
 
-    def __init__(self, *, max_seconds: float, max_expansions: int):
+    def __init__(self, *, max_seconds: float, max_expansions: int, clock=None):
         self.max_expansions = max_expansions
-        self.deadline = 0.0 if max_seconds <= 0 else time.monotonic() + max_seconds
+        self.clock = clock or time.monotonic
+        self.deadline = 0.0 if max_seconds <= 0 else self.clock() + max_seconds
         self.expansions = 0
         self.truncated = False
         self.reason = ""
 
     def over_time(self) -> bool:
-        if time.monotonic() >= self.deadline:
+        if self.clock() >= self.deadline:
             self.truncated = True
             if not self.reason:
                 self.reason = "max_wall_time"
@@ -763,16 +768,31 @@ def discover_neighbors(
             elif current.symbol:
                 symbols_to_scan = [current.symbol]
 
+            cache = lookups.setdefault("forward_edge_cache", {})
             for scan_sym in symbols_to_scan:
-                if budget is not None and budget.charge():
-                    break
-                for edge in find_source_edges(
-                    source,
-                    file_path,
-                    reachable,
-                    current_symbol=scan_sym,
-                    lookups=lookups,
-                ):
+                cache_key = (file_path, scan_sym)
+                if cache_key in cache:
+                    lookups["duplicate_scans"] = lookups.get("duplicate_scans", 0) + 1
+                    cached_edges, cached_reports = cache[cache_key]
+                else:
+                    if budget is not None and budget.charge():
+                        break
+                    cached_reports = []
+                    cached_edges = list(find_source_edges(
+                        source,
+                        file_path,
+                        reachable,
+                        current_symbol=scan_sym,
+                        lookups=lookups,
+                        reports=cached_reports,
+                        budget=budget,
+                    ))
+                    cache[cache_key] = (cached_edges, cached_reports)
+                    if cached_reports:
+                        lookups.setdefault("continuation_reports", {})[cache_key] = list(
+                            cached_reports
+                        )
+                for edge in cached_edges:
                     if current.symbol and edge.target_symbol == current.symbol:
                         continue
                     step = _emit_edge_step(
@@ -965,6 +985,74 @@ def _beam_search_trace(
     return best.steps, best.score
 
 
+_TERMINATION_NOTES = {
+    "terminal": "No further calls were found.",
+    "cycle_detected": "The trace stopped after detecting a cycle.",
+    "unresolved_continuation": "The next implementation could not be resolved.",
+    "ambiguous_continuation": "Several callees are possible.",
+    "step_limit": "Trace truncated (step_limit). The path ended at the configured step limit.",
+    "expansion_limit": (
+        "Trace truncated (max_expansions). The trace stopped because the "
+        "expansion budget was exhausted."
+    ),
+    "time_budget": (
+        "Trace truncated (max_wall_time). The trace stopped because the "
+        "time budget was exhausted."
+    ),
+}
+
+
+def _classify_stop(steps: List[FlowStep], lookups: Dict[str, Any], root: str, max_steps: int) -> str:
+    """Label why the best path stopped, using the last step's own calls."""
+    if not steps:
+        return "terminal"
+    last = steps[-1]
+    key = (last.file, last.symbol or "")
+    cache = lookups.get("forward_edge_cache", {})
+    if key in cache:
+        edges, reports = cache[key]
+    else:
+        source = _read_source(root, last.file) or ""
+        reports = []
+        edges = list(find_source_edges(
+            source,
+            last.file,
+            _reachable_symbols(last.file, lookups),
+            current_symbol=last.symbol,
+            lookups=lookups,
+            reports=reports,
+        )) if source else []
+    visited = {(step.file, step.symbol) for step in steps}
+    strong = [
+        edge for edge in edges
+        if edge.edge_type in STRONG_EDGE_TYPES and edge.target_symbol != last.symbol
+    ]
+    unvisited = [edge for edge in strong if (edge.target_file, edge.target_symbol) not in visited]
+    cycles = [edge for edge in strong if (edge.target_file, edge.target_symbol) in visited]
+    if len(steps) >= max_steps and unvisited:
+        return "step_limit"
+    if cycles and not unvisited:
+        return "cycle_detected"
+    if "ambiguous" in reports:
+        return "ambiguous_continuation"
+    if "unresolved" in reports:
+        return "unresolved_continuation"
+    return "terminal"
+
+
+def _flow_outcome(budget: FlowBudget, steps, lookups, root: str, max_steps: int):
+    """Budget stops win. Otherwise the last step decides."""
+    if budget.reason == "max_wall_time":
+        return "time_budget", False
+    if budget.reason == "max_expansions":
+        return "expansion_limit", False
+    kind = _classify_stop(steps, lookups, root, max_steps)
+    if kind == "step_limit":
+        budget.truncated = True
+        budget.reason = "step_limit"
+    return kind, kind == "terminal"
+
+
 def trace_code_flow(
     project_id: str,
     query: str,
@@ -976,6 +1064,7 @@ def trace_code_flow(
     root_path: Optional[str] = None,
     max_seconds: Optional[float] = None,
     max_expansions: Optional[int] = None,
+    clock=None,
 ) -> CodeFlowResult:
     """
     Trace a short code-flow evidence path for a project question.
@@ -999,7 +1088,11 @@ def trace_code_flow(
         max_seconds = get_flow_max_seconds()
     if max_expansions is None:
         max_expansions = get_flow_max_expansions()
-    budget = FlowBudget(max_seconds=max_seconds, max_expansions=max_expansions)
+    budget = FlowBudget(
+        max_seconds=max_seconds,
+        max_expansions=max_expansions,
+        clock=clock,
+    )
 
     from packages.retrieval.index_retrieval import search_index_records
     from packages.context.retrieval import apply_trust
@@ -1104,13 +1197,18 @@ def trace_code_flow(
         result_steps = steps
 
     insufficient = False
-    evidence_note = ""
+    termination, trace_complete = _flow_outcome(
+        budget, steps, lookups, root_path or "", max_steps
+    )
+    evidence_note = _TERMINATION_NOTES.get(termination, "")
     if first.trust_score < 0.55 and all(s.trust_score < 0.55 for s in steps):
-        evidence_note = "Low confidence — only available source"
-    if not any(is_strong_edge(s.edge_type) for s in steps[1:]):
+        evidence_note = ("Low confidence — only available source. " + evidence_note).strip()
+    has_import = any(step.edge_type == EDGE_IMPORT for step in steps[1:])
+    has_strong = any(is_strong_edge(step.edge_type) for step in steps[1:])
+    if has_import and not has_strong:
         evidence_note = (
             evidence_note
-            + " Static evidence only — path uses weak or import edges where stronger call evidence was not found."
+            + " The path includes an import relationship, which is not a verified call."
         ).strip()
 
     return _flow_result(
@@ -1124,6 +1222,9 @@ def trace_code_flow(
         flow_intent=traversal_intent.kind,
         process_steps=process_steps,
         supporting_steps=supporting_steps,
+        termination=termination,
+        trace_complete=trace_complete,
+        duplicate_scans=int(lookups.get("duplicate_scans", 0)),
     )
 
 
@@ -1139,10 +1240,13 @@ def _flow_result(
     flow_intent: str = "general",
     process_steps: Optional[List[FlowStep]] = None,
     supporting_steps: Optional[List[FlowStep]] = None,
+    termination: str = "",
+    trace_complete: bool = False,
+    duplicate_scans: int = 0,
 ) -> CodeFlowResult:
     """Attach the budget outcome so a stopped trace is explicit."""
     note = evidence_note
-    if budget.truncated:
+    if budget.truncated and "Trace truncated" not in note:
         reason = budget.reason or "budget"
         note = (
             f"Trace truncated ({reason}). Returning the partial path found "
@@ -1161,6 +1265,10 @@ def _flow_result(
         supporting_steps=supporting_steps if supporting_steps is not None else [],
         truncated=budget.truncated,
         truncation_reason=budget.reason if budget.truncated else "",
+        termination=termination,
+        trace_complete=trace_complete,
+        expansions=budget.expansions,
+        duplicate_scans=duplicate_scans,
     )
 
 
@@ -1179,6 +1287,10 @@ def code_flow_result_to_dict(result: CodeFlowResult) -> Dict[str, Any]:
         "evidence_note": result.evidence_note,
         "truncated": result.truncated,
         "truncation_reason": result.truncation_reason,
+        "termination": result.termination,
+        "trace_complete": result.trace_complete,
+        "expansions": result.expansions,
+        "duplicate_scans": result.duplicate_scans,
         "static_evidence_disclaimer": (
             "Path order reflects static source evidence, not proven runtime execution order."
         ),

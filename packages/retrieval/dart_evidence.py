@@ -177,6 +177,17 @@ def _class_names(reachable: List[Tuple[str, Any, str]]) -> Set[str]:
     return {n for n in names if n}
 
 
+_NOT_A_CALLEE = frozenset({
+    "if", "for", "while", "switch", "catch", "return", "await", "throw",
+    "new", "function", "import", "export", "typeof", "instanceof", "void",
+    "case", "else", "try", "super", "this", "yield", "assert", "print",
+    "len", "str", "int", "float", "list", "dict", "set", "tuple", "type",
+    "bool", "map", "filter", "range", "enumerate", "zip", "sum", "min", "max",
+    "String", "Number", "Boolean", "Object", "Array", "Promise", "Error",
+    "Math", "JSON", "console", "require",
+})
+
+
 def find_source_edges(
     source: str,
     file_path: str,
@@ -185,6 +196,8 @@ def find_source_edges(
     current_symbol: str = "",
     include_same_file_callers: bool = True,
     lookups: Optional[Dict[str, Any]] = None,
+    reports: Optional[List[str]] = None,
+    budget: Any = None,
 ) -> List[EdgeEvidence]:
     """
     Find evidence-backed edges from source in the current file.
@@ -266,6 +279,8 @@ def find_source_edges(
         )
 
     for line_no, raw_line in enumerate(lines, start=1):
+        if budget is not None and line_no % 40 == 0 and budget.over_time():
+            break
         line = strip_comments(raw_line)
 
         for m in _RECEIVER_CALL.finditer(line):
@@ -283,7 +298,11 @@ def find_source_edges(
                 identified = _RECEIVER_IDENT.search(prefix.rstrip())
                 if identified:
                     receiver = identified.group(1)
-            for sym_file, sym, _via in receiver_targets(receiver, name):
+            targets = receiver_targets(receiver, name)
+            if not targets and name in by_name and reports is not None:
+                kind = "ambiguous" if len(by_name[name]) > 1 else "unresolved"
+                reports.append(kind)
+            for sym_file, sym, _via in targets:
                 add(
                     EDGE_DIRECT_CALL,
                     sym_file,
@@ -328,7 +347,19 @@ def find_source_edges(
             name = m.group(1)
             if name in class_names:
                 continue
-            if name not in by_name or is_definition_line(raw_line, name):
+            if name not in by_name:
+                if (
+                    reports is not None
+                    and name not in _NOT_A_CALLEE
+                    and not is_definition_line(raw_line, name)
+                    and not any(
+                        prev in raw_line
+                        for prev in (f".{name}(", f"{name}.", "class ", "extends ", "implements ")
+                    )
+                ):
+                    reports.append("unresolved")
+                continue
+            if is_definition_line(raw_line, name):
                 continue
             if any(
                 prev in raw_line

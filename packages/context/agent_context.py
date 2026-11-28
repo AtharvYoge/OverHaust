@@ -425,20 +425,35 @@ def _merge_verified_flow_files(
     symbols = list(relevant_symbols)
     paths = {item.get("path") for item in files}
     symbol_keys = {(item.get("file"), item.get("name")) for item in symbols}
+    protected = set()
     for index, step in enumerate(steps):
         if index and step.get("edge_type") not in _VERIFIED_FLOW_EDGES:
             continue
         path = step.get("file") or ""
         name = step.get("symbol") or ""
-        if path and path not in paths and len(files) < max_files:
-            files.append({
+        if path and path not in paths:
+            entry = {
                 "path": path,
                 "relevance_score": float(step.get("relevance_score") or 0.0),
                 "symbol": name,
                 "symbol_line": step.get("line"),
                 "snippet": "",
-            })
-            paths.add(path)
+            }
+            inserted = False
+            if len(files) < max_files:
+                files.append(entry)
+                inserted = True
+            else:
+                for slot in range(len(files) - 1, -1, -1):
+                    if files[slot].get("path") not in protected:
+                        files.pop(slot)
+                        files.append(entry)
+                        inserted = True
+                        break
+            if inserted:
+                paths.add(path)
+        if path in paths:
+            protected.add(path)
         key = (path, name)
         if name and key not in symbol_keys and len(symbols) < max_symbols:
             symbols.append({
@@ -1217,6 +1232,22 @@ def assemble_agent_context(
                 max_files,
                 max_symbols,
             )
+            delivered = {item.get("path") for item in relevant_files}
+            process_paths = []
+            for index, step in enumerate(code_flow.get("process_steps") or code_flow.get("steps") or []):
+                if index and step.get("edge_type") not in _VERIFIED_FLOW_EDGES:
+                    continue
+                path = step.get("file") or ""
+                if path and path not in process_paths:
+                    process_paths.append(path)
+            omitted = [path for path in process_paths if path not in delivered]
+            code_flow["context_delivery_complete"] = not omitted
+            code_flow["context_omitted"] = omitted
+            if omitted:
+                code_flow["evidence_note"] = (
+                    (code_flow.get("evidence_note") or "")
+                    + " The context budget omitted later verified process files."
+                ).strip()
 
     summary = _build_summary(relevant_symbols, relevant_files, insufficient)
     context_text = _build_context_text(
