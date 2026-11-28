@@ -33,6 +33,155 @@ _ABSENCE_QUERY = re.compile(
     re.I,
 )
 _NO_SUBJECT_AGREEMENT = 0.55
+_EXISTENCE_STOP = frozenset({
+    "does", "this", "project", "include", "includes", "contain", "contains",
+    "implement", "implements", "provide", "provides", "there", "with", "from",
+    "that", "have", "what", "where", "when", "which", "ship", "ships",
+    "built", "into", "about", "codebase", "repository", "repo", "the",
+})
+_VERIFIED_ENTRY_ROLES = frozenset({"root", "ambiguous"})
+_EXISTENCE_GENERIC = frozenset({
+    "component", "service", "system", "feature", "module",
+    "implementation", "functionality", "support",
+})
+_TYPE_KINDS = frozenset({"interface", "type", "class", "struct", "enum"})
+
+
+def _stem_term(word: str) -> str:
+    for suffix in ("tion", "sion", "ing", "ment", "ies", "es", "ed", "s", "y"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            return word[: -len(suffix)]
+    return word
+
+
+def _stemmed_tokens(name: str) -> set:
+    from packages.retrieval.index_ranking import _definition_tokens
+
+    return {
+        _stem_term(token)
+        for token in _definition_tokens(name)
+        if len(_stem_term(token)) >= 4 and _stem_term(token) not in _EXISTENCE_GENERIC
+    }
+
+
+def _existence_terms(query: str) -> set:
+    """Content words of a feature question, with camel and snake pieces split."""
+    stems = set()
+    for word in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", query or ""):
+        low = word.lower()
+        if low in _EXISTENCE_STOP or low in _EXISTENCE_GENERIC:
+            continue
+        if len(low) < 4 and "_" not in word:
+            continue
+        stems.update(_stemmed_tokens(word))
+    return stems
+
+
+def _existence_identifiers(query: str) -> List[set]:
+    """CamelCase or snake_case names the question actually uses."""
+    found = []
+    for word in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", query or ""):
+        if "_" not in word and not re.search(r"[a-z][A-Z]", word):
+            continue
+        tokens = _stemmed_tokens(word)
+        if tokens:
+            found.append(tokens)
+    return found
+
+
+def _hit_symbol_records(hit: Any) -> List[tuple]:
+    """(name, kind, tokens) from one hit, including file summaries and imports."""
+    meta = _metadata(hit)
+    records = []
+    symbol = str(meta.get("symbol_name") or "")
+    if symbol:
+        records.append((symbol, str(meta.get("symbol_kind") or "").lower(), _stemmed_tokens(symbol)))
+    content = str((getattr(hit, "memory", None) or {}).get("content") or "")
+    defined = re.search(r"\bdefines\s+([^;\n]+)", content)
+    if defined:
+        for name in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", defined.group(1)):
+            records.append((name, "", _stemmed_tokens(name)))
+    for name in meta.get("imported_symbols") or []:
+        text = str(name)
+        records.append((text, "imported", _stemmed_tokens(text)))
+    return records
+
+
+def _existence_supported(scored: List[Any], query: str) -> bool:
+    """Deliver a feature question only for an exact name or a real implementation.
+
+    One exact symbol still counts when the question adds words such as
+    ``component``. A type plus a different operation, including an operation
+    imported from another file, counts. A single function whose name merely
+    contains the question's words does not.
+    """
+    stems = _existence_terms(query)
+    if not stems:
+        return False
+    identifiers = _existence_identifiers(query)
+    by_file: Dict[str, List[tuple]] = {}
+    for hit in scored:
+        meta = _metadata(hit)
+        path = str(meta.get("file_path") or meta.get("source_ref") or "")
+        if not path:
+            continue
+        by_file.setdefault(path, []).extend(_hit_symbol_records(hit))
+    for records in by_file.values():
+        for _name, kind, tokens in records:
+            if kind == "imported" or not tokens:
+                continue
+            if tokens == stems or tokens in identifiers:
+                return True
+        typed = [tokens for _name, kind, tokens in records if kind in _TYPE_KINDS and tokens]
+        others = [tokens for _name, kind, tokens in records if kind not in _TYPE_KINDS and tokens]
+        for type_tokens in typed:
+            covered = stems & type_tokens
+            if not covered:
+                continue
+            for other in others:
+                if stems & other - covered:
+                    return True
+    return False
+
+
+def attach_imported_symbols(scored: List[Any], query: str, files: List[Any]) -> None:
+    """Record symbols defined by modules a retrieved file imports.
+
+    Existence checks can then see an operation that lives in a second file.
+    The import itself is not treated as a call.
+    """
+    if not scored or not files or not _ABSENCE_QUERY.search(query or ""):
+        return
+    from packages.retrieval.code_flow import resolve_import
+
+    by_path = {getattr(record, "path", ""): record for record in files}
+    paths = {path for path in by_path if path}
+    for hit in scored:
+        meta = _metadata(hit)
+        path = str(meta.get("file_path") or meta.get("source_ref") or "")
+        record = by_path.get(path)
+        if record is None:
+            continue
+        names: List[str] = []
+        for imported in getattr(record, "imports", []) or []:
+            target = resolve_import(path, str(imported), paths)
+            if not target or target not in by_path:
+                continue
+            for symbol in getattr(by_path[target], "symbols", []) or []:
+                name = str(getattr(symbol, "name", "") or "")
+                if name and name not in names:
+                    names.append(name)
+        if names:
+            meta["imported_symbols"] = names
+
+
+def _verified_entry_evidence(scored: List[Any]) -> bool:
+    """True when indexing already assigned a launcher role to a retrieved file."""
+    for hit in scored:
+        meta = _metadata(hit)
+        if str(meta.get("entry_role") or "") in _VERIFIED_ENTRY_ROLES:
+            return True
+    return False
 
 
 def _reasons(hit: Any) -> List[str]:
@@ -237,7 +386,7 @@ def _symbol_definition_note(query: str, scored: List[Any]) -> str:
         name = str(meta.get("symbol_name") or "")
         kind = str(meta.get("symbol_kind") or "").lower()
         path = str(meta.get("file_path") or meta.get("source_ref") or "")
-        if not names or not symbol_matches_subject(name, names):
+        if not names or not symbol_matches_subject(name, names, exact=True):
             continue
         if is_test_reference_path(path) or kind not in _SYMBOL_DEFINITION_KINDS:
             continue
@@ -541,7 +690,9 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
     unmatched = agreement <= _NO_SUBJECT_AGREEMENT and quality < strong
     if structural == "negative_or_unrecognized" and quality < strong:
         return _unmatched_note()
-    if structural == "general_retrieval" and absence and unmatched:
+    if structural == "general_retrieval" and absence and not _existence_supported(
+        scored_trusted, query
+    ):
         return _unmatched_note()
     if (
         structural == "general_retrieval"
@@ -554,8 +705,11 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
         return _unmatched_note()
     # A defined symbol that is actually in the index is not a borderline miss.
     # Trust of 0.40 or 0.55 used to abstain even when the class name matched.
+    verified_entry = (
+        structural == "application_entry" and _verified_entry_evidence(scored_trusted)
+    )
     if trust <= threshold or abs(float(trust) - TRUST_SUFFICIENT) <= 1e-9:
-        if not _clear_symbol_match(query, path, symbol, agreement, structural):
+        if not _clear_symbol_match(query, path, symbol, agreement, structural) and not verified_entry:
             return {
                 "insufficient_evidence": True,
                 "evidence_note": (

@@ -19,19 +19,20 @@ class FakeScored:
     memory: Dict[str, Any] = field(default_factory=dict)
 
 
-def _hit(score, reasons, *, path, symbol="", kind="function", trust=0.8):
+def _hit(score, reasons, *, path, symbol="", kind="function", trust=0.8, entry_role=None):
+    metadata = {
+        "file_path": path,
+        "symbol_name": symbol,
+        "symbol_kind": kind,
+        "record_type": "indexed_symbol" if symbol else "indexed_file",
+    }
+    if entry_role is not None:
+        metadata["entry_role"] = entry_role
     return FakeScored(
         score=score,
         trust_score=trust,
         reasons=list(reasons),
-        memory={
-            "metadata": {
-                "file_path": path,
-                "symbol_name": symbol,
-                "symbol_kind": kind,
-                "record_type": "indexed_symbol" if symbol else "indexed_file",
-            }
-        },
+        memory={"metadata": metadata},
     )
 
 
@@ -440,6 +441,128 @@ def test_trust_at_exact_threshold_abstains():
     )
     assert r["insufficient_evidence"] is True
     assert "evidence threshold" in r["evidence_note"]
+
+
+def test_verified_ambiguous_entries_pass_the_trust_floor():
+    """Several real launchers are ambiguous evidence, not missing evidence."""
+    hits = [
+        _hit(
+            5.5,
+            ["anchor: entry supporting file"],
+            path="desk.py",
+            symbol="open_desk",
+            trust=0.39,
+            entry_role="ambiguous",
+        ),
+        _hit(
+            5.5,
+            ["anchor: entry supporting file"],
+            path="harbor.py",
+            symbol="open_harbor",
+            trust=0.39,
+            entry_role="ambiguous",
+        ),
+    ]
+    assessment = assess_evidence(hits, "Where does this application start?")
+    assert assessment["insufficient_evidence"] is False
+    assert "more than one application entry" in assessment["evidence_note"]
+    assert _label(assessment) == "low"
+
+
+def test_existence_delivers_when_one_file_covers_two_terms():
+    hits = [
+        _hit(2.8, ["keyword 'message'"], path="src/courier.py", symbol="MessageCourier", kind="class"),
+        FakeScored(
+            score=1.5,
+            trust_score=0.3,
+            reasons=["keyword 'message'"],
+            memory={
+                "content": "File src/courier.py defines MessageCourier, deliver",
+                "metadata": {"file_path": "src/courier.py", "symbol_name": ""},
+            },
+        ),
+    ]
+    assessment = assess_evidence(hits, "Does this project include a message delivery service?")
+    assert assessment["insufficient_evidence"] is False
+
+
+def test_existence_abstains_when_generic_words_are_split_across_files():
+    hits = [
+        _hit(3.8, ["keyword 'delivery'"], path="src/delivery_terms.py", symbol="describe_delivery"),
+        _hit(3.8, ["keyword 'message'"], path="src/message_notes.py", symbol="describe_message"),
+        _hit(3.8, ["keyword 'service'"], path="src/service_glossary.py", symbol="describe_service"),
+    ]
+    assessment = assess_evidence(hits, "Does this project include a message delivery service?")
+    assert assessment["insufficient_evidence"] is True
+    assert "does not match" in assessment["evidence_note"]
+
+
+def test_existence_delivers_a_single_word_component():
+    assessment = assess_evidence(
+        [_hit(3.8, ["keyword 'ledger'"], path="src/ledger.py", symbol="Ledger", kind="class")],
+        "Does this project include a Ledger?",
+    )
+    assert assessment["insufficient_evidence"] is False
+
+
+def test_existence_delivers_an_exact_symbol_with_extra_wording():
+    assessment = assess_evidence(
+        [_hit(2.5, ["keyword 'parcel'"], path="src/parcels.py", symbol="ParcelHandover", kind="class")],
+        "Does this project include the ParcelHandover component?",
+    )
+    assert assessment["insufficient_evidence"] is False
+
+
+def test_existence_abstains_when_one_symbol_only_contains_the_words():
+    assessment = assess_evidence(
+        [_hit(5.0, ["keyword 'message'", "keyword 'delivery'"], path="src/notes.py", symbol="message_delivery_glossary")],
+        "Does this project include a message delivery service?",
+    )
+    assert assessment["insufficient_evidence"] is True
+
+
+def test_existence_delivers_when_the_operation_is_imported():
+    hits = [
+        _hit(2.8, ["keyword 'message'"], path="src/courier.py", symbol="MessageCourier", kind="class"),
+    ]
+    hits[0].memory["metadata"]["imported_symbols"] = ["deliver"]
+    assessment = assess_evidence(hits, "Does this project include a message delivery service?")
+    assert assessment["insufficient_evidence"] is False
+
+
+def test_unique_launcher_passes_the_trust_floor():
+    assessment = assess_evidence(
+        [_hit(5.5, ["anchor: entry supporting file"], path="desk.py", symbol="open_desk", trust=0.39, entry_role="root")],
+        "Where does this application start?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert _label(assessment) == "low"
+
+
+def test_entry_role_does_not_answer_a_missing_symbol():
+    assessment = assess_evidence(
+        [_hit(5.5, ["anchor: entry supporting file"], path="desk.py", symbol="open_desk", trust=0.39, entry_role="root")],
+        "Where is PhantomRouter defined?",
+    )
+    assert assessment["insufficient_evidence"] is True
+
+
+def test_entry_role_does_not_prove_an_absent_feature():
+    assessment = assess_evidence(
+        [_hit(5.5, ["anchor: entry supporting file"], path="desk.py", symbol="open_desk", trust=0.9, entry_role="root")],
+        "Does this project include a message delivery service?",
+    )
+    assert assessment["insufficient_evidence"] is True
+
+
+def test_substring_is_not_an_exact_definition():
+    assessment = assess_evidence(
+        [_hit(10.0, ["keyword 'harbor'"], path="src/harbor_ledger.py", symbol="HarborLedger", kind="class")],
+        "Where is Harbor defined?",
+    )
+    assert assessment["insufficient_evidence"] is False
+    assert "matching definition" in assessment["evidence_note"]
+    assert _label(assessment) == "low"
 
 
 def test_trust_at_exact_sufficient_boundary_abstains():

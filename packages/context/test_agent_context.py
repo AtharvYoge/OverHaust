@@ -651,6 +651,57 @@ def test_test_question_keeps_the_test_file_first():
     assert ordered_symbols[0]["name"] == "test_dispatch_cargo"
 
 
+def test_named_symbols_without_a_call_are_not_a_verified_flow():
+    from packages.context.agent_context import _flow_lacks_requested_relationship
+
+    flow = {
+        "termination": "terminal",
+        "steps": [
+            {"symbol": "describe_berth_terms", "edge_type": "query_match", "file": "glossary.py"},
+        ],
+    }
+    assert _flow_lacks_requested_relationship(
+        "How does describe_berth_terms lead to open_lane?", flow,
+    )
+    flow["steps"].append(
+        {"symbol": "open_lane", "edge_type": "direct_call", "file": "lane.py"},
+    )
+    assert not _flow_lacks_requested_relationship(
+        "How does describe_berth_terms lead to open_lane?", flow,
+    )
+
+
+def test_unresolved_indirect_call_is_not_proof_of_absence():
+    from packages.context.agent_context import _flow_lacks_requested_relationship
+
+    unresolved = {
+        "termination": "unresolved_continuation",
+        "steps": [{"symbol": "begin_watch", "edge_type": "query_match", "file": "src/watch.py"}],
+    }
+    assert not _flow_lacks_requested_relationship(
+        "How does begin_watch lead to record_notice?", unresolved,
+    )
+    connected = {
+        "termination": "terminal",
+        "steps": [
+            {"symbol": "start_watch", "edge_type": "query_match", "file": "src/watch.py"},
+            {"symbol": "check_berth", "edge_type": "direct_call", "file": "src/check.py"},
+            {"symbol": "open_lane", "edge_type": "direct_call", "file": "src/lane.py"},
+        ],
+    }
+    assert not _flow_lacks_requested_relationship(
+        "How does start_watch lead to open_lane?", connected,
+    )
+
+
+def test_unresolved_flow_note_stays_low_confidence():
+    from packages.context.agent_context import _FLOW_LIMIT_NOTES, _confidence_label
+
+    note = _FLOW_LIMIT_NOTES["unresolved_continuation"]
+    assert _confidence_label(False, note) == "low"
+    assert "could not be resolved" in note
+
+
 def test_change_oriented_prompt_classified_as_development():
     from packages.context.agent_context import _analyze_task
 

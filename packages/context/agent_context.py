@@ -14,7 +14,12 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from packages.knowledge.abstention import RELEVANCE_SUFFICIENT, assess_evidence
+from packages.knowledge.abstention import (
+    RELEVANCE_SUFFICIENT,
+    _ABSENCE_QUERY,
+    assess_evidence,
+    attach_imported_symbols,
+)
 from packages.retrieval.flow_graph import classify_flow_traversal_intent
 from packages.shared.config import (
     get_context_max_evidence,
@@ -370,6 +375,57 @@ def _confidence_label(insufficient: bool, evidence_note: str) -> str:
     if evidence_note and "low confidence" in evidence_note.lower():
         return "low"
     return "high"
+
+
+_FLOW_LIMIT_NOTES = {
+    "unresolved_continuation": (
+        "Low confidence — the next implementation could not be resolved."
+    ),
+    "ambiguous_continuation": "Low confidence — several callees are possible.",
+    "cycle_detected": "Low confidence — the trace stopped after detecting a cycle.",
+    "step_limit": "Low confidence — the path ended at the configured step limit.",
+    "expansion_limit": "Low confidence — the trace stopped at the expansion budget.",
+    "time_budget": "Low confidence — the trace stopped at the time budget.",
+}
+_SEVERAL_IMPLEMENTATIONS_NOTE = (
+    "Low confidence — several implementations match and no verified "
+    "execution path distinguishes them."
+)
+_NO_RELATIONSHIP_NOTE = (
+    "Needs more information — no verified execution relationship was found."
+)
+
+
+def _flow_identifiers(prompt: str) -> List[str]:
+    """Code names in a question: snake_case or camelCase, not ordinary words."""
+    found = []
+    for word in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", prompt or ""):
+        if "_" in word or re.search(r"[a-z][A-Z]", word):
+            found.append(word)
+    return found
+
+
+def _flow_lacks_requested_relationship(prompt: str, code_flow: Dict[str, Any]) -> bool:
+    """Two named symbols were requested and no verified call connects them."""
+    steps = code_flow.get("steps") or []
+    if any(step.get("edge_type") in _VERIFIED_FLOW_EDGES for step in steps):
+        return False
+    if code_flow.get("termination") != "terminal":
+        return False
+    identifiers = _flow_identifiers(prompt)
+    if len(identifiers) < 2:
+        return False
+    present = {str(step.get("symbol") or "") for step in steps}
+    return any(ident not in present for ident in identifiers)
+
+
+def _several_matching_implementations(relevant_symbols: List[Dict[str, Any]]) -> bool:
+    names = {
+        str(item.get("name") or item.get("symbol") or "")
+        for item in relevant_symbols
+        if item.get("name") or item.get("symbol")
+    }
+    return len(names) >= 2
 
 
 def _extract_decisions(scored_knowledge: List[Any]) -> List[Dict[str, Any]]:
@@ -1120,6 +1176,12 @@ def assemble_agent_context(
     scored = search_project_knowledge_scored(
         project_id, prompt, memory_store=memory_store, limit=search_limit,
     )
+    if _ABSENCE_QUERY.search(prompt or ""):
+        from services.ingestion.index_store import ProjectIndexStore
+
+        index = ProjectIndexStore(memory_store).load_index(project_id)
+        if index is not None:
+            attach_imported_symbols(scored, prompt, index.files)
     evidence_assessment = assess_evidence(scored, prompt)
     insufficient = evidence_assessment.get("insufficient_evidence", False)
     evidence_note = evidence_assessment.get("evidence_note", "")
@@ -1248,6 +1310,26 @@ def assemble_agent_context(
                     (code_flow.get("evidence_note") or "")
                     + " The context budget omitted later verified process files."
                 ).strip()
+            if _flow_lacks_requested_relationship(prompt, code_flow):
+                insufficient = True
+                evidence_note = _NO_RELATIONSHIP_NOTE
+                relevant_files = []
+                relevant_symbols = []
+                evidence_items = []
+                relationships = []
+            elif not evidence_note:
+                limit_note = _FLOW_LIMIT_NOTES.get(str(code_flow.get("termination") or ""))
+                if limit_note:
+                    evidence_note = limit_note
+                elif (
+                    code_flow.get("termination") == "terminal"
+                    and not any(
+                        step.get("edge_type") in _VERIFIED_FLOW_EDGES
+                        for step in (code_flow.get("steps") or [])
+                    )
+                    and _several_matching_implementations(relevant_symbols)
+                ):
+                    evidence_note = _SEVERAL_IMPLEMENTATIONS_NOTE
 
     summary = _build_summary(relevant_symbols, relevant_files, insufficient)
     context_text = _build_context_text(

@@ -394,3 +394,12 @@ def test_unrelated_name_does_not_score_a_core_symbol():
     )
     assert score == 0.0
     assert reasons == []
+
+
+def test_definition_match_requires_the_whole_name():
+    from packages.retrieval.index_ranking import symbol_matches_subject
+
+    assert symbol_matches_subject("HarborLedger", ["Harbor"], exact=True) is False
+    assert symbol_matches_subject("CommercialDocument", ["document"]) is True
+    assert symbol_matches_subject("HarborLedger", ["HarborLedger"]) is True
+    assert symbol_matches_subject("order_record", ["OrderRecord"], exact=True) is True

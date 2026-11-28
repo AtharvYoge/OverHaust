@@ -303,6 +303,15 @@ _ENTRY_QUERY = re.compile(
 
 _OVERVIEW_SUBJECT = re.compile(r"\b(repository|repo|project|codebase)\b", re.I)
 _OVERVIEW_PURPOSE = re.compile(r"\b(do|does|about|purpose)\b", re.I)
+# "Does this project include …" asks whether a feature exists. It is not
+# "what does this project do?"
+_EXISTENCE_QUERY = re.compile(
+    r"\b(?:does|do|is|are)\b.{0,80}\b(?:include|includes|contain|contains|"
+    r"ship|ships|implement|implements|provide|provides)\b"
+    r"|\bbuilt-?in\b"
+    r"|\bis there (?:a|an|any)\b",
+    re.I,
+)
 
 
 _ENTRY_EFFECT_QUERY = re.compile(
@@ -447,6 +456,15 @@ def _name_tokens(name: str) -> set:
     return tokens
 
 
+def _definition_tokens(name: str) -> set:
+    """Camel and snake pieces of a name, without the joined identifier."""
+    tokens = set()
+    for ident in re.findall(r"[A-Za-z0-9_]+", name or ""):
+        separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", ident).replace("_", " ")
+        tokens.update(re.findall(r"[a-z0-9]+", separated.lower()))
+    return tokens
+
+
 def _word_forms(word: str) -> set:
     lowered = word.lower()
     forms = {lowered}
@@ -457,12 +475,23 @@ def _word_forms(word: str) -> set:
     return forms
 
 
-def symbol_matches_subject(symbol_name: str, subjects: List[str]) -> bool:
-    """True when a definition name is the subject, not a nearby word."""
+def symbol_matches_subject(symbol_name: str, subjects: List[str], *, exact: bool = False) -> bool:
+    """True when a definition name is the subject, not a nearby word.
+
+    Exact mode is for "where is X defined": ``Harbor`` is not ``HarborLedger``.
+    Schema questions still accept a requested word inside a longer type name.
+    """
     if not symbol_name or not subjects:
         return False
+    if exact:
+        tokens = _definition_tokens(symbol_name)
+        if not tokens:
+            return False
+        requested = set()
+        for subject in subjects:
+            requested.update(_definition_tokens(subject))
+        return tokens == requested
     tokens = _name_tokens(symbol_name)
-    # Every requested name has to appear. One shared word is not the subject.
     return all(_word_forms(subject) & tokens for subject in subjects)
 
 
@@ -801,6 +830,8 @@ def _structural_entry_bonus(
 def is_repository_overview_query(query: str) -> bool:
     """True when the question asks what a repository is for, not for a Repository type."""
     q = query or ""
+    if _EXISTENCE_QUERY.search(q):
+        return False
     return bool(_OVERVIEW_SUBJECT.search(q) and _OVERVIEW_PURPOSE.search(q))
 
 
@@ -929,7 +960,10 @@ def semantic_anchor_adjustment(
     if intent in {"symbol_definition", "schema"} and symbol:
         subjects = definition_subjects(query) if intent == "symbol_definition" else subject_identifiers(query)
         names, qualifiers = split_subject_qualifiers(subjects)
-        name_match = symbol_matches_subject(symbol, names) if names else False
+        name_match = (
+            symbol_matches_subject(symbol, names, exact=intent == "symbol_definition")
+            if names else False
+        )
         qualified = name_match and path_has_qualifiers(path, qualifiers)
         kind = (symbol_kind or "").lower()
         focus = schema_focus(query) if intent == "schema" else None

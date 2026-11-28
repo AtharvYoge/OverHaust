@@ -31,6 +31,9 @@ def test_structural_intents_are_distinct():
     assert is_entry_point_query(Q_EFFECT) is False
     assert classify_structural_intent("Trace the execution flow from checkout.") == "execution_flow"
     assert classify_structural_intent("What does this repository do?") == "overview"
+    assert classify_structural_intent(
+        "Does this project include a message delivery service?"
+    ) == "general_retrieval"
     assert classify_structural_intent("Where is the orders database schema defined?") == "schema"
     assert classify_structural_intent("Where is OrderRecord defined?") == "symbol_definition"
     assert classify_structural_intent("How is billing calculated?") == "general_retrieval"
