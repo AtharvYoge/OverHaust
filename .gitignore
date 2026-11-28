@@ -15,3 +15,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+
+# Local evaluation output. Not part of the product.
+benchmark-runs/
+benchmarks/competitors/results/
+benchmarks/open/REMEASURE_NOTE.md
+data/
