@@ -1,0 +1,73 @@
+{
+  "id": "teknic-os-invoice-create",
+  "phase": "R3",
+  "confidence_phase": "R4",
+  "query": "where are invoices created and saved",
+  "repository": {
+    "remote": "git@github.com:AtharvYoge/teknic-os.git",
+    "commit": "4581c3f162265ddcd3f01c9698e413f77fce2d3e",
+    "branch": "users-and-roles"
+  },
+  "overhaust_loaded_by_codex": {
+    "commit": "f5458fb06ae09f88671777f20638e9f9097a01ae",
+    "requested_revision": "alpha/v0.1",
+    "distribution": "overhaust-0.1.0a1",
+    "includes_r1": false
+  },
+  "gold": {
+    "primary": [
+      "src/modules/documents/application/drafts.ts",
+      "src/modules/documents/data/document-repository.ts"
+    ],
+    "supporting": [
+      "src/modules/documents/application/conversion.ts",
+      "src/modules/documents/application/document-service.ts",
+      "src/modules/documents/application/lifecycle.ts"
+    ],
+    "symbols": [
+      "writeDraft",
+      "insertDocument",
+      "insertVersion",
+      "convertDocument",
+      "createDraft",
+      "finalizeDocument"
+    ]
+  },
+  "codex_observed": {
+    "session": "01a22683-08a5-77e0-9e11-3b97d14389d4",
+    "confidence": "high",
+    "insufficient_evidence": false,
+    "code_flow": null,
+    "overhaust_latency_ms": 1348,
+    "mcp_call_seconds": 1.371,
+    "codex_turn_seconds": 19.754,
+    "response_bytes": 44975,
+    "codex_reported_tool_output_tokens": 12129,
+    "codex_turn_total_tokens": 64531,
+    "files": [
+      {"path": "src-tauri/src/commands/ai.rs", "symbol": "status_reports_a_saved_key_without_returning_it", "score": 2.8},
+      {"path": "src/modules/products/ui/ProductFormPage.tsx", "symbol": "arrivedSaved", "score": 2.8},
+      {"path": "src-tauri/src/design/tests.rs", "symbol": "a_hidden_required_element_is_refused_on_a_tax_invoice_only", "score": 2.5},
+      {"path": "src-tauri/src/design/validate.rs", "symbol": "tax_invoice_checks", "score": 2.5},
+      {"path": "src/modules/designer/domain/design.ts", "symbol": "taxInvoiceChecks", "score": 2.5}
+    ]
+  },
+  "isolated_reproduction": {
+    "indexed_files": 422,
+    "indexed_symbols": 3004,
+    "cold_index_seconds": 1.405,
+    "keyword_search_seconds": 0.788,
+    "assemble_seconds": 1.518,
+    "mcp_seconds": 1.52,
+    "mcp_payload_bytes": 51670,
+    "intent": "flow",
+    "gold_keyword_hits": 0,
+    "same_top_files_as_codex": true
+  },
+  "ranking_reasons": {
+    "status_reports_a_saved_key_without_returning_it": ["keyword 'saved'", "symbol name 'saved'", "domain boost +0.8"],
+    "arrivedSaved": ["keyword 'saved'", "symbol name 'saved'", "domain boost +0.8"],
+    "tax_invoice_symbols": ["keyword 'invoices'", "domain boost +0.5"]
+  },
+  "root_cause": "Lexical candidates are symbols whose names contain invoice or saved. The implementation symbols writeDraft, insertDocument, insertVersion, convertDocument, and finalizeDocument were extracted and scored zero because those names do not contain the query tokens. No repository-specific exception belongs in ranking."
+}
