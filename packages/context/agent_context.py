@@ -1186,230 +1186,233 @@ def assemble_agent_context(
     if not project:
         raise ValueError(f"Project {project_id} not found")
 
+    from packages.retrieval.index_retrieval import lexical_request_scope
+
     assembler = ContextAssembler(memory_store=memory_store)
-    scored = search_project_knowledge_scored(
-        project_id, prompt, memory_store=memory_store, limit=search_limit,
-    )
-    if _ABSENCE_QUERY.search(prompt or ""):
-        from services.ingestion.index_store import ProjectIndexStore
-
-        index = ProjectIndexStore(memory_store).load_index(project_id)
-        if index is not None:
-            attach_imported_symbols(scored, prompt, index.files)
-    evidence_assessment = assess_evidence(scored, prompt)
-    insufficient = evidence_assessment.get("insufficient_evidence", False)
-    evidence_note = evidence_assessment.get("evidence_note", "")
-
-    top_relevance = scored[0].score if scored else 0.0
-    task_analysis = _analyze_task(prompt)
-
-    relevant_knowledge = assembler._scored_to_knowledge(scored) if scored else []
-    relevant_decisions = _extract_decisions(relevant_knowledge)
-    constraints = _identify_constraints(relevant_knowledge, prompt)
-
-    relevant_files: List[Dict[str, Any]] = []
-    relevant_symbols: List[Dict[str, Any]] = []
-    evidence_items: List[Dict[str, Any]] = []
-
-    if not insufficient:
-        relevant_files = assembler._get_relevant_files(project_id, prompt, max_files)
-
-        seen_symbol_keys: set = set()
-        for sm in scored:
-            meta = sm.memory.get("metadata") or {}
-            if meta.get("record_type") != "indexed_symbol":
-                continue
-            name = meta.get("symbol_name") or ""
-            path = meta.get("file_path") or meta.get("source_ref") or ""
-            line = meta.get("symbol_line") or 0
-            key = (path, name, line)
-            if not name or key in seen_symbol_keys:
-                continue
-            seen_symbol_keys.add(key)
-            relevant_symbols.append({
-                "name": name,
-                "file": path,
-                "line": line,
-                "kind": meta.get("symbol_kind") or meta.get("kind") or "symbol",
-                "relevance_score": round(sm.score, 4),
-            })
-
-        relevant_files, relevant_symbols = _prioritize_implementation_hits(
-            relevant_files,
-            relevant_symbols,
-            task_analysis.get("task_type", "general"),
-            max_files,
-            max_symbols,
-            prompt,
+    with lexical_request_scope():
+        scored = search_project_knowledge_scored(
+            project_id, prompt, memory_store=memory_store, limit=search_limit,
         )
+        if _ABSENCE_QUERY.search(prompt or ""):
+            from services.ingestion.index_store import ProjectIndexStore
 
-        seen_evidence: set = set()
-        for sm in scored:
-            meta = sm.memory.get("metadata") or {}
-            record_type = meta.get("record_type")
-            if record_type not in ("indexed_file", "indexed_symbol", "memory"):
-                continue
-            path = meta.get("file_path") or meta.get("source_ref") or ""
-            symbol = meta.get("symbol_name") or ""
-            line = meta.get("symbol_line") or 0
-            key = (path, symbol, line, sm.memory.get("id", ""))
-            if key in seen_evidence:
-                continue
-            seen_evidence.add(key)
+            index = ProjectIndexStore(memory_store).load_index(project_id)
+            if index is not None:
+                attach_imported_symbols(scored, prompt, index.files)
+        evidence_assessment = assess_evidence(scored, prompt)
+        insufficient = evidence_assessment.get("insufficient_evidence", False)
+        evidence_note = evidence_assessment.get("evidence_note", "")
 
-            snippet = None
-            if record_type in ("indexed_file", "indexed_symbol") and path:
-                for file_item in relevant_files:
-                    if file_item.get("path") == path:
-                        snippet = file_item.get("snippet")
-                        break
+        top_relevance = scored[0].score if scored else 0.0
+        task_analysis = _analyze_task(prompt)
 
-            reasons = list(getattr(sm, "reasons", []) or [])
-            evidence_items.append({
-                "path": path,
-                "symbol": symbol,
-                "line": line,
-                "reason": reasons[0] if reasons else "query match",
-                "snippet": snippet,
-                "record_type": record_type,
-                "relevance_score": round(sm.score, 4),
-            })
-            if len(evidence_items) >= max_evidence:
-                break
+        relevant_knowledge = assembler._scored_to_knowledge(scored) if scored else []
+        relevant_decisions = _extract_decisions(relevant_knowledge)
+        constraints = _identify_constraints(relevant_knowledge, prompt)
 
-        relevant_files, relevant_symbols, evidence_items = _expand_one_hop_callees(
-            project_id=project_id,
-            prompt=prompt,
-            memory_store=memory_store,
-            relevant_files=relevant_files,
-            relevant_symbols=relevant_symbols,
-            evidence_items=evidence_items,
-            max_files=max_files,
-            max_symbols=max_symbols,
-            max_evidence=max_evidence,
-        )
+        relevant_files: List[Dict[str, Any]] = []
+        relevant_symbols: List[Dict[str, Any]] = []
+        evidence_items: List[Dict[str, Any]] = []
 
-    code_flow: Optional[Dict[str, Any]] = None
-    relationships: List[Dict[str, Any]] = []
-    code_flow_included = False
+        if not insufficient:
+            relevant_files = assembler._get_relevant_files(project_id, prompt, max_files)
 
-    if not insufficient and should_include_code_flow(prompt, include_code_flow, top_relevance):
-        code_flow = trace_code_flow(project_id, prompt, memory_store=memory_store)
-        code_flow_included = True
-        if code_flow.get("insufficient_evidence"):
-            code_flow = None
-            code_flow_included = False
-        else:
-            relationships = _relationships_from_flow(code_flow)
-            relevant_files, relevant_symbols = _merge_verified_flow_files(
+            seen_symbol_keys: set = set()
+            for sm in scored:
+                meta = sm.memory.get("metadata") or {}
+                if meta.get("record_type") != "indexed_symbol":
+                    continue
+                name = meta.get("symbol_name") or ""
+                path = meta.get("file_path") or meta.get("source_ref") or ""
+                line = meta.get("symbol_line") or 0
+                key = (path, name, line)
+                if not name or key in seen_symbol_keys:
+                    continue
+                seen_symbol_keys.add(key)
+                relevant_symbols.append({
+                    "name": name,
+                    "file": path,
+                    "line": line,
+                    "kind": meta.get("symbol_kind") or meta.get("kind") or "symbol",
+                    "relevance_score": round(sm.score, 4),
+                })
+
+            relevant_files, relevant_symbols = _prioritize_implementation_hits(
                 relevant_files,
                 relevant_symbols,
-                code_flow,
+                task_analysis.get("task_type", "general"),
                 max_files,
                 max_symbols,
+                prompt,
             )
-            delivered = {item.get("path") for item in relevant_files}
-            process_paths = []
-            for index, step in enumerate(code_flow.get("process_steps") or code_flow.get("steps") or []):
-                if index and step.get("edge_type") not in _VERIFIED_FLOW_EDGES:
+
+            seen_evidence: set = set()
+            for sm in scored:
+                meta = sm.memory.get("metadata") or {}
+                record_type = meta.get("record_type")
+                if record_type not in ("indexed_file", "indexed_symbol", "memory"):
                     continue
-                path = step.get("file") or ""
-                if path and path not in process_paths:
-                    process_paths.append(path)
-            omitted = [path for path in process_paths if path not in delivered]
-            code_flow["context_delivery_complete"] = not omitted
-            code_flow["context_omitted"] = omitted
-            if omitted:
-                code_flow["evidence_note"] = (
-                    (code_flow.get("evidence_note") or "")
-                    + " The context budget omitted later verified process files."
-                ).strip()
-            if _flow_lacks_requested_relationship(prompt, code_flow):
-                insufficient = True
-                evidence_note = _NO_RELATIONSHIP_NOTE
-                relevant_files = []
-                relevant_symbols = []
-                evidence_items = []
-                relationships = []
-            elif not evidence_note:
-                limit_note = _FLOW_LIMIT_NOTES.get(str(code_flow.get("termination") or ""))
-                if limit_note:
-                    evidence_note = limit_note
-                elif (
-                    code_flow.get("termination") == "terminal"
-                    and not any(
-                        step.get("edge_type") in _VERIFIED_FLOW_EDGES
-                        for step in (code_flow.get("steps") or [])
-                    )
-                    and _several_matching_implementations(relevant_symbols)
-                ):
-                    evidence_note = _SEVERAL_IMPLEMENTATIONS_NOTE
-            evidence_note = _note_for_omitted_process_files(
-                evidence_note, omitted, insufficient,
+                path = meta.get("file_path") or meta.get("source_ref") or ""
+                symbol = meta.get("symbol_name") or ""
+                line = meta.get("symbol_line") or 0
+                key = (path, symbol, line, sm.memory.get("id", ""))
+                if key in seen_evidence:
+                    continue
+                seen_evidence.add(key)
+
+                snippet = None
+                if record_type in ("indexed_file", "indexed_symbol") and path:
+                    for file_item in relevant_files:
+                        if file_item.get("path") == path:
+                            snippet = file_item.get("snippet")
+                            break
+
+                reasons = list(getattr(sm, "reasons", []) or [])
+                evidence_items.append({
+                    "path": path,
+                    "symbol": symbol,
+                    "line": line,
+                    "reason": reasons[0] if reasons else "query match",
+                    "snippet": snippet,
+                    "record_type": record_type,
+                    "relevance_score": round(sm.score, 4),
+                })
+                if len(evidence_items) >= max_evidence:
+                    break
+
+            relevant_files, relevant_symbols, evidence_items = _expand_one_hop_callees(
+                project_id=project_id,
+                prompt=prompt,
+                memory_store=memory_store,
+                relevant_files=relevant_files,
+                relevant_symbols=relevant_symbols,
+                evidence_items=evidence_items,
+                max_files=max_files,
+                max_symbols=max_symbols,
+                max_evidence=max_evidence,
             )
 
-    summary = _build_summary(relevant_symbols, relevant_files, insufficient)
-    context_text = _build_context_text(
-        prompt,
-        relevant_files,
-        relevant_symbols,
-        evidence_items,
-        code_flow,
-        relevant_decisions,
-        constraints,
-        insufficient,
-        evidence_note,
-    )
+        code_flow: Optional[Dict[str, Any]] = None
+        relationships: List[Dict[str, Any]] = []
+        code_flow_included = False
 
-    latency_ms = int((time.perf_counter() - started) * 1000)
-    response = AgentContextResponse(
-        project_id=project_id,
-        prompt=prompt,
-        task_analysis=task_analysis,
-        summary=summary,
-        relevant_files=[
-            {
-                "path": f["path"],
-                "relevance_score": round(float(f.get("relevance_score", 0)), 4),
-                "symbol": f.get("symbol"),
-                "symbol_line": f.get("symbol_line"),
-                "snippet": f.get("snippet"),
-            }
-            for f in relevant_files
-        ],
-        relevant_symbols=relevant_symbols,
-        code_flow=code_flow,
-        relationships=relationships,
-        evidence=evidence_items,
-        relevant_decisions=relevant_decisions,
-        constraints=constraints,
-        context=context_text,
-        confidence=_confidence_label(insufficient, evidence_note),
-        insufficient_evidence=insufficient,
-        evidence_note=evidence_note,
-        disclaimer=_STATIC_DISCLAIMER,
-        metrics=AgentContextMetrics(
-            files_count=len(relevant_files),
-            symbols_count=len(relevant_symbols),
-            approx_source_lines=_approx_source_lines(relevant_files, evidence_items),
-            response_bytes=0,
-            latency_ms=latency_ms,
-            code_flow_included=code_flow_included,
-        ),
-    )
+        if not insufficient and should_include_code_flow(prompt, include_code_flow, top_relevance):
+            code_flow = trace_code_flow(project_id, prompt, memory_store=memory_store)
+            code_flow_included = True
+            if code_flow.get("insufficient_evidence"):
+                code_flow = None
+                code_flow_included = False
+            else:
+                relationships = _relationships_from_flow(code_flow)
+                relevant_files, relevant_symbols = _merge_verified_flow_files(
+                    relevant_files,
+                    relevant_symbols,
+                    code_flow,
+                    max_files,
+                    max_symbols,
+                )
+                delivered = {item.get("path") for item in relevant_files}
+                process_paths = []
+                for index, step in enumerate(code_flow.get("process_steps") or code_flow.get("steps") or []):
+                    if index and step.get("edge_type") not in _VERIFIED_FLOW_EDGES:
+                        continue
+                    path = step.get("file") or ""
+                    if path and path not in process_paths:
+                        process_paths.append(path)
+                omitted = [path for path in process_paths if path not in delivered]
+                code_flow["context_delivery_complete"] = not omitted
+                code_flow["context_omitted"] = omitted
+                if omitted:
+                    code_flow["evidence_note"] = (
+                        (code_flow.get("evidence_note") or "")
+                        + " The context budget omitted later verified process files."
+                    ).strip()
+                if _flow_lacks_requested_relationship(prompt, code_flow):
+                    insufficient = True
+                    evidence_note = _NO_RELATIONSHIP_NOTE
+                    relevant_files = []
+                    relevant_symbols = []
+                    evidence_items = []
+                    relationships = []
+                elif not evidence_note:
+                    limit_note = _FLOW_LIMIT_NOTES.get(str(code_flow.get("termination") or ""))
+                    if limit_note:
+                        evidence_note = limit_note
+                    elif (
+                        code_flow.get("termination") == "terminal"
+                        and not any(
+                            step.get("edge_type") in _VERIFIED_FLOW_EDGES
+                            for step in (code_flow.get("steps") or [])
+                        )
+                        and _several_matching_implementations(relevant_symbols)
+                    ):
+                        evidence_note = _SEVERAL_IMPLEMENTATIONS_NOTE
+                evidence_note = _note_for_omitted_process_files(
+                    evidence_note, omitted, insufficient,
+                )
 
-    serialized = json.dumps(response.to_dict(), default=str)
-    response.metrics.response_bytes = len(serialized.encode("utf-8"))
-    try:
-        from packages.meter.savings import record_context_savings
-
-        record_context_savings(
-            context_text=response.context,
-            files_count=response.metrics.files_count,
-            insufficient=response.insufficient_evidence,
-            gold_files=gold_files,
-            selected_paths=[item["path"] for item in response.relevant_files],
+        summary = _build_summary(relevant_symbols, relevant_files, insufficient)
+        context_text = _build_context_text(
+            prompt,
+            relevant_files,
+            relevant_symbols,
+            evidence_items,
+            code_flow,
+            relevant_decisions,
+            constraints,
+            insufficient,
+            evidence_note,
         )
-    except Exception:
-        pass
-    return response
+
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        response = AgentContextResponse(
+            project_id=project_id,
+            prompt=prompt,
+            task_analysis=task_analysis,
+            summary=summary,
+            relevant_files=[
+                {
+                    "path": f["path"],
+                    "relevance_score": round(float(f.get("relevance_score", 0)), 4),
+                    "symbol": f.get("symbol"),
+                    "symbol_line": f.get("symbol_line"),
+                    "snippet": f.get("snippet"),
+                }
+                for f in relevant_files
+            ],
+            relevant_symbols=relevant_symbols,
+            code_flow=code_flow,
+            relationships=relationships,
+            evidence=evidence_items,
+            relevant_decisions=relevant_decisions,
+            constraints=constraints,
+            context=context_text,
+            confidence=_confidence_label(insufficient, evidence_note),
+            insufficient_evidence=insufficient,
+            evidence_note=evidence_note,
+            disclaimer=_STATIC_DISCLAIMER,
+            metrics=AgentContextMetrics(
+                files_count=len(relevant_files),
+                symbols_count=len(relevant_symbols),
+                approx_source_lines=_approx_source_lines(relevant_files, evidence_items),
+                response_bytes=0,
+                latency_ms=latency_ms,
+                code_flow_included=code_flow_included,
+            ),
+        )
+
+        serialized = json.dumps(response.to_dict(), default=str)
+        response.metrics.response_bytes = len(serialized.encode("utf-8"))
+        try:
+            from packages.meter.savings import record_context_savings
+
+            record_context_savings(
+                context_text=response.context,
+                files_count=response.metrics.files_count,
+                insufficient=response.insufficient_evidence,
+                gold_files=gold_files,
+                selected_paths=[item["path"] for item in response.relevant_files],
+            )
+        except Exception:
+            pass
+        return response

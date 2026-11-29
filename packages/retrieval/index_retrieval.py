@@ -5,6 +5,7 @@ Does not store or search full file contents in SQLite — only indexed metadata.
 Source snippets are read from disk at context-build time via read_indexed_snippet().
 """
 
+import contextvars
 import hashlib
 import logging
 import re
@@ -139,6 +140,44 @@ def _expand_identifier_keywords(words: List[str]) -> List[str]:
     return expanded
 
 
+_IDENT_PATTERN = re.compile(r"[A-Za-z0-9_]+")
+_CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")
+_TOKEN_PARTS = re.compile(r"[a-z0-9]+")
+_lexical_cache: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar(
+    "overhaust_lexical_cache",
+    default=None,
+)
+# Measurement hook. Production requests leave this on.
+lexical_reuse_enabled = True
+
+
+def lexical_request_scope():
+    """Reuse identifier tokens and a finished keyword ranking for one request.
+
+    The cache lives only for the ``with`` block. A nested scope uses the
+    outer cache. A time-budgeted search is not stored.
+    """
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _scope():
+        if not lexical_reuse_enabled:
+            yield None
+            return
+        current = _lexical_cache.get()
+        if current is not None:
+            yield current
+            return
+        box: Dict[str, Any] = {"tokens": {}, "ranked": {}}
+        token = _lexical_cache.set(box)
+        try:
+            yield box
+        finally:
+            _lexical_cache.reset(token)
+
+    return _scope()
+
+
 def _index_tokens(text: str) -> set:
     """Identifier tokens plus camelCase and snake_case parts.
 
@@ -146,11 +185,15 @@ def _index_tokens(text: str) -> set:
     query token ``notifykitchen``. A shorter word such as ``point`` does
     not match ``pointer``.
     """
+    cache = _lexical_cache.get()
+    stored = None if cache is None else cache["tokens"].get(text)
+    if stored is not None:
+        return stored
     tokens = set()
-    for ident in re.findall(r"[A-Za-z0-9_]+", text or ""):
+    for ident in _IDENT_PATTERN.findall(text or ""):
         tokens.add(ident.lower())
-        separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", ident).replace("_", " ")
-        tokens.update(re.findall(r"[a-z0-9]+", separated.lower()))
+        separated = _CAMEL_BOUNDARY.sub(r"\1 \2", ident).replace("_", " ")
+        tokens.update(_TOKEN_PARTS.findall(separated.lower()))
         # ``harbor_engine`` is the same identifier as the query token
         # ``harborengine``. The parts stay separate so ``point`` does not
         # match ``pointer``.
@@ -158,6 +201,8 @@ def _index_tokens(text: str) -> set:
             stripped = ident.replace("_", "").lower()
             if len(stripped) >= 3:
                 tokens.add(stripped)
+    if cache is not None:
+        cache["tokens"][text] = tokens
     return tokens
 
 
@@ -381,6 +426,16 @@ def search_index_keyword(
     """Rank indexed files and symbols by keyword overlap."""
     if index is None or not getattr(index, "files", None):
         return []
+    if lexical_reuse_enabled and _lexical_cache.get() is None and budget is None:
+        with lexical_request_scope():
+            return search_index_keyword(project_id, query, index, limit=limit, budget=budget)
+
+    import copy
+
+    cache = _lexical_cache.get()
+    cache_key = (project_id, query, limit)
+    if cache is not None and budget is None and cache_key in cache["ranked"]:
+        return copy.deepcopy(cache["ranked"][cache_key])
 
     indexed_at = getattr(index, "indexed_at", "") or ""
     candidates: List[ScoredMemory] = []
@@ -444,9 +499,12 @@ def search_index_keyword(
     candidates.sort(key=lambda s: s.score, reverse=True)
     from packages.retrieval.index_ranking import rank_index_candidates
     from packages.retrieval.flow_completeness import annotate_flow
-    ranked = rank_index_candidates(query, candidates)[:limit]
-    annotate_flow(query, ranked, index.files)
-    return ranked
+    ranked = rank_index_candidates(query, candidates)
+    chosen = ranked[:limit]
+    annotate_flow(query, chosen, index.files)
+    if cache is not None and budget is None:
+        cache["ranked"][cache_key] = chosen
+    return copy.deepcopy(chosen)
 
 
 def _index_content_hash(text: str) -> str:
