@@ -799,9 +799,15 @@ def search_index_records(
         return []
     lim = limit if limit is not None else get_index_search_limit()
     if embeddings_enabled():
-        return search_index_hybrid(
-            project_id, query, index, limit=lim, memory_store=memory_store, budget=budget,
-        )
+        try:
+            return search_index_hybrid(
+                project_id, query, index, limit=lim, memory_store=memory_store, budget=budget,
+            )
+        except Exception as exc:
+            from packages.retrieval.embeddings import EmbeddingUnavailable
+            if not isinstance(exc, EmbeddingUnavailable):
+                raise
+            logger.warning("Embeddings unavailable; using lexical retrieval")
     return search_index_keyword(project_id, query, index, limit=lim, budget=budget)
 
 

@@ -1,4 +1,4 @@
-"""Request-scoped lexical reuse keeps ranking."""
+"""Request-scoped lexical reuse keeps ranking and falls back when embeddings fail."""
 import os
 import sys
 import tempfile
@@ -7,11 +7,13 @@ from pathlib import Path
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from packages.memory.memory_store import MemoryStore
+from packages.retrieval.embeddings import EmbeddingUnavailable, FastEmbedProvider
 from packages.retrieval.index_retrieval import (
     _index_tokens,
     lexical_request_scope,
     score_index_record,
     search_index_keyword,
+    search_index_records,
 )
 from packages.retrieval.test_fixtures import make_labkot_retrieval_tree
 from services.ingestion.index_store import ProjectIndexStore
@@ -76,3 +78,38 @@ def test_second_search_reuses_ranked_candidates():
     assert after_first > 0
     assert calls["n"] == after_first
     assert _labels(first) == _labels(second) == alone
+
+
+def test_embedding_failure_keeps_lexical_results(monkeypatch):
+    index = _index()
+    import packages.retrieval.index_retrieval as retrieval
+
+    monkeypatch.setattr(retrieval, "embeddings_enabled", lambda: True)
+
+    def unavailable(*args, **kwargs):
+        raise EmbeddingUnavailable("Could not load embedding model test-model")
+
+    monkeypatch.setattr(retrieval, "search_index_hybrid", unavailable)
+    lexical = search_index_keyword("reuse", "Where is the KOT generated?", index, limit=8)
+    hybrid = search_index_records("reuse", "Where is the KOT generated?", index, limit=8)
+    assert _labels(hybrid) == _labels(lexical)
+    assert hybrid
+    assert all("semantic" not in hit.retrieval_methods for hit in hybrid)
+
+
+def test_failed_embedding_model_is_not_loaded_again(monkeypatch):
+    import fastembed
+
+    calls = {"n": 0}
+
+    class MissingModel:
+        def __init__(self, *args, **kwargs):
+            calls["n"] += 1
+            raise ValueError("Could not load model from any source")
+
+    monkeypatch.setattr(fastembed, "TextEmbedding", MissingModel)
+    provider = FastEmbedProvider("BAAI/bge-small-en-v1.5")
+    assert provider.is_available is False
+    assert provider.is_available is False
+    assert calls["n"] == 1
+    assert provider._unavailable == "Could not load embedding model BAAI/bge-small-en-v1.5"

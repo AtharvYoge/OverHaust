@@ -6,8 +6,13 @@ Local-first: fastembed when OVERHAUST_EMBEDDINGS=1, no API keys required.
 
 from typing import List, Protocol, runtime_checkable, Optional
 import logging
+import os
 
 logger = logging.getLogger(__name__)
+
+
+class EmbeddingUnavailable(Exception):
+    """Optional embeddings could not be loaded. Lexical retrieval can continue."""
 
 
 @runtime_checkable
@@ -51,6 +56,7 @@ class FastEmbedProvider:
     def __init__(self, model_id: str):
         self._model_id = model_id
         self._model = None
+        self._unavailable = ""
 
     @property
     def model_id(self) -> str:
@@ -61,20 +67,37 @@ class FastEmbedProvider:
         try:
             self._ensure_model()
             return True
-        except ImportError:
+        except EmbeddingUnavailable:
             return False
 
     def _ensure_model(self):
         if self._model is not None:
             return
+        if self._unavailable:
+            raise EmbeddingUnavailable(self._unavailable)
         try:
             from fastembed import TextEmbedding
         except ImportError as exc:
-            raise ImportError(
-                "fastembed is required when OVERHAUST_EMBEDDINGS=1. "
-                "Install with: pip install fastembed"
-            ) from exc
-        self._model = TextEmbedding(model_name=self._model_id)
+            self._unavailable = "fastembed is not installed"
+            raise EmbeddingUnavailable(self._unavailable) from exc
+        allow_download = os.getenv("OVERHAUST_EMBEDDING_DOWNLOAD", "").strip().lower() in {
+            "1", "true", "yes",
+        }
+        previous_offline = os.environ.get("HF_HUB_OFFLINE")
+        if not allow_download:
+            os.environ["HF_HUB_OFFLINE"] = "1"
+        try:
+            self._model = TextEmbedding(model_name=self._model_id)
+        except Exception as exc:
+            self._unavailable = f"Could not load embedding model {self._model_id}"
+            logger.warning("%s", self._unavailable)
+            raise EmbeddingUnavailable(self._unavailable) from exc
+        finally:
+            if not allow_download:
+                if previous_offline is None:
+                    os.environ.pop("HF_HUB_OFFLINE", None)
+                else:
+                    os.environ["HF_HUB_OFFLINE"] = previous_offline
         logger.info("Loaded embedding model: %s", self._model_id)
 
     def embed_texts(self, texts: List[str]) -> List[List[float]]:
