@@ -37,15 +37,40 @@ function App() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+  const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+  const [apiToken, setApiToken] = useState(() => {
+    try {
+      return sessionStorage.getItem('overhaust.apiToken') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const rememberToken = (value: string) => {
+    setApiToken(value);
+    try {
+      if (value) {
+        sessionStorage.setItem('overhaust.apiToken', value);
+      } else {
+        sessionStorage.removeItem('overhaust.apiToken');
+      }
+    } catch {
+      // The session can still use the in-memory value.
+    }
+  };
 
   const callAPI = async (endpoint: string, options: RequestInit = {}): Promise<any> => {
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(options.headers as Record<string, string> | undefined),
+      };
+      if (apiToken) {
+        headers.Authorization = `Bearer ${apiToken}`;
+      }
       const response = await fetch(`${API_BASE}${endpoint}`, {
-        headers: {
-          'Content-Type': 'application/json',
-        },
         ...options,
+        headers,
       });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -156,6 +181,17 @@ function App() {
               Your AI shouldn't have to reread everything every time. Overhaust remembers what
               matters so you can get more from the AI you already use.
             </p>
+            <label className="token-entry">
+              Installation token
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={apiToken}
+                onChange={event => rememberToken(event.target.value)}
+                placeholder="Paste the local API token"
+              />
+            </label>
             <div className="cta">
               <button onClick={handleStart} className="primary">
                 Try Overhaust

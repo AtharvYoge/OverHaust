@@ -24,6 +24,7 @@ def client():
     app.dependency_overrides[get_memory_store_dep] = lambda: store
     app.dependency_overrides[get_agent] = lambda: agent
     with TestClient(app) as c:
+        c.headers.update({"Authorization": f"Bearer {os.environ['OVERHAUST_API_TOKEN']}"})
         yield c, store, db
     app.dependency_overrides.clear()
     if os.path.exists(db):

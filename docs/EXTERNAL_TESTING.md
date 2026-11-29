@@ -27,7 +27,7 @@ There is no installable wheel. The supported install is `pip install -r requirem
 ## Supported public interfaces
 
 - CLI: `python3 scripts/overhaust_cli.py` with `status`, `projects`, `meter`, `doctor`, `activate`, `connect`, and `disconnect`
-- HTTP API: `python3 -m services.api.main`, then `http://localhost:8000/docs`
+- HTTP API: `python3 -m services.api.main`, then `http://127.0.0.1:8000/docs`. The process binds only to loopback. Routes other than `/health` require `Authorization: Bearer` with `OVERHAUST_API_TOKEN` or the token in `~/.overhaust/api_token`. Paste that token into the web UI; do not set it as a Vite build variable. MCP and the CLI do not use that HTTP credential.
 - MCP stdio server: `python3 -m services.mcp_server.server`
 
 Indexing, context, search, and execution flow are HTTP and MCP operations. The CLI reports license state, projects, and the local meter. It does not index a tree by itself.
@@ -43,11 +43,13 @@ The first project recorded in `OVERHAUST_ENTITLEMENTS_PATH` is free. A second di
 Create the project, then index it. Repeat the index call after a source edit. The second call reports an incremental sync when the extractor fingerprint is unchanged.
 
 ```bash
-curl -s -X POST http://localhost:8000/api/v1/projects \
+curl -s -X POST http://127.0.0.1:8000/api/v1/projects \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"eval","name":"Eval","description":"","root_path":"/absolute/path/to/repo"}'
 
-curl -s -X POST http://localhost:8000/api/v1/index-project \
+curl -s -X POST http://127.0.0.1:8000/api/v1/index-project \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"eval","root_path":"/absolute/path/to/repo"}'
 ```
@@ -57,15 +59,18 @@ The same project can be indexed through the MCP tools `create_project` and the i
 ## Request context, symbols, and a flow
 
 ```bash
-curl -s -X POST http://localhost:8000/api/v1/get-context \
+curl -s -X POST http://127.0.0.1:8000/api/v1/get-context \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"eval","task":"Where is the application defined?"}'
 
-curl -s -X POST http://localhost:8000/api/v1/search-knowledge \
+curl -s -X POST http://127.0.0.1:8000/api/v1/search-knowledge \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"eval","query":"Where is the application defined?"}'
 
-curl -s -X POST http://localhost:8000/api/v1/trace-code-flow \
+curl -s -X POST http://127.0.0.1:8000/api/v1/trace-code-flow \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"eval","query":"How does the request reach storage?"}'
 ```

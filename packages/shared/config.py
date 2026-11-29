@@ -23,8 +23,10 @@ def get_db_path() -> str:
 
 
 def get_api_host() -> str:
-    """API bind host."""
-    return os.getenv("OVERHAUST_API_HOST", "0.0.0.0")
+    """API bind host. Loopback unless OVERHAUST_API_HOST sets another address."""
+    raw = os.getenv("OVERHAUST_API_HOST", "127.0.0.1")
+    host = (raw or "").strip()
+    return host or "127.0.0.1"
 
 
 def get_api_port() -> int:

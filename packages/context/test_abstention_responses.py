@@ -111,8 +111,17 @@ def test_api_context_and_search_abstain(tmp_path, monkeypatch):
     app.dependency_overrides[get_agent] = lambda: agent
     try:
         with TestClient(app) as client:
-            context = client.post("/api/v1/get-context", json={"project_id": "p", "task": _QUERY})
-            search = client.post("/api/v1/search-knowledge", json={"project_id": "p", "query": _QUERY})
+            headers = {"Authorization": f"Bearer {os.environ['OVERHAUST_API_TOKEN']}"}
+            context = client.post(
+                "/api/v1/get-context",
+                json={"project_id": "p", "task": _QUERY},
+                headers=headers,
+            )
+            search = client.post(
+                "/api/v1/search-knowledge",
+                json={"project_id": "p", "query": _QUERY},
+                headers=headers,
+            )
     finally:
         app.dependency_overrides.clear()
 

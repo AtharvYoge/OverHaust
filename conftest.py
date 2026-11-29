@@ -15,6 +15,11 @@ os.environ["OVERHAUST_ENTITLEMENTS_PATH"] = str(_PYTEST_ENTITLEMENTS)
 os.environ["OVERHAUST_PYTEST_ENTITLEMENTS_PATH"] = str(_PYTEST_ENTITLEMENTS)
 os.environ["OVERHAUST_METER_PATH"] = str(_PYTEST_METER)
 os.environ["OVERHAUST_DB_PATH"] = str(_PYTEST_DB)
+os.environ["OVERHAUST_API_TOKEN"] = "overhaust-pytest-token"
+os.environ["OVERHAUST_API_HOST"] = "127.0.0.1"
+os.environ["OVERHAUST_API_TOKEN_PATH"] = str(
+    Path(tempfile.mkdtemp(prefix="overhaust-pytest-token-")) / "api_token"
+)
 
 from packages.licensing.entitlements import activate_pro
 

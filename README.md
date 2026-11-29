@@ -82,7 +82,11 @@ Use `--agent claude`, `--agent codex`, or `--agent all` for the other hosts. The
 python3 -m services.api.main
 ```
 
-The API will be available at http://localhost:8000 by default. Override the base URL with:
+The API listens only on 127.0.0.1 port 8000. The first start creates `~/.overhaust/api_token` with mode 0600 when `OVERHAUST_API_TOKEN` is unset. Send that value as `Authorization: Bearer` on every route except `/health`. In the web UI, paste the same value into the installation-token field. It stays in the browser session and is not written into the built JavaScript.
+
+Non-loopback binds are refused. A bearer token on plain HTTP is not a supported remote deployment.
+
+Override the base URL with:
 
 ```bash
 export OVERHAUST_API_BASE_URL=http://localhost:8000
@@ -103,11 +107,13 @@ Once the server is running, visit http://localhost:8000/docs for interactive API
 Create a project, then index it:
 
 ```bash
-curl -s -X POST http://localhost:8000/api/v1/projects \
+curl -s -X POST http://127.0.0.1:8000/api/v1/projects \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"demo","name":"Demo","description":"","root_path":"/absolute/path/to/repo"}'
 
-curl -s -X POST http://localhost:8000/api/v1/index-project \
+curl -s -X POST http://127.0.0.1:8000/api/v1/index-project \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"demo","root_path":"/absolute/path/to/repo"}'
 ```
@@ -115,15 +121,18 @@ curl -s -X POST http://localhost:8000/api/v1/index-project \
 Ask for context, symbols, or an execution flow:
 
 ```bash
-curl -s -X POST http://localhost:8000/api/v1/get-context \
+curl -s -X POST http://127.0.0.1:8000/api/v1/get-context \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"demo","task":"Where is the application entry point?"}'
 
-curl -s -X POST http://localhost:8000/api/v1/search-knowledge \
+curl -s -X POST http://127.0.0.1:8000/api/v1/search-knowledge \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"demo","query":"Where is Widget defined?"}'
 
-curl -s -X POST http://localhost:8000/api/v1/trace-code-flow \
+curl -s -X POST http://127.0.0.1:8000/api/v1/trace-code-flow \
+  -H "Authorization: Bearer $OVERHAUST_API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"project_id":"demo","query":"How does start_request lead to write_response?"}'
 ```
