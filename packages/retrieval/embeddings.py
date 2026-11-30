@@ -87,7 +87,12 @@ class FastEmbedProvider:
         if not allow_download:
             os.environ["HF_HUB_OFFLINE"] = "1"
         try:
-            self._model = TextEmbedding(model_name=self._model_id)
+            # Offline loads must use the local snapshot. Without this flag,
+            # fastembed retries the network even when the model is cached.
+            self._model = TextEmbedding(
+                model_name=self._model_id,
+                local_files_only=not allow_download,
+            )
         except Exception as exc:
             self._unavailable = f"Could not load embedding model {self._model_id}"
             logger.warning("%s", self._unavailable)

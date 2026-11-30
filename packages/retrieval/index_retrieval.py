@@ -17,7 +17,6 @@ from packages.context.relevance import ScoredMemory, _keywords
 from packages.retrieval.semantic import cosine_similarity
 from packages.shared.config import (
     embeddings_enabled,
-    get_hybrid_weights,
     get_index_search_limit,
     get_index_semantic_batch_size,
     get_index_snippet_max_chars,
@@ -472,6 +471,23 @@ def _structural_sets(query: str, files):
     return set(), set(), set(), set()
 
 
+def _expansion_parent_key(hit: ScoredMemory) -> Tuple[int, int, float]:
+    """Prefer a semantically relevant definition that covers several operations."""
+    from packages.retrieval.index_ranking import _term_is_operation
+
+    reasons = hit.reasons or []
+    semantic = 1 if any(str(reason).startswith("index semantic") for reason in reasons) else 0
+    operations = set()
+    for reason in reasons:
+        text = str(reason)
+        if not text.startswith("keyword '"):
+            continue
+        term = text.split("'", 2)[1] if text.count("'") >= 2 else ""
+        if term and _term_is_operation(term):
+            operations.add(term.lower())
+    return semantic, len(operations), hit.score
+
+
 def _expand_verified_callees(project_id, query, index, candidates, indexed_at: str) -> None:
     """Add callees of a symbol that already matched more than one query term.
 
@@ -489,13 +505,42 @@ def _expand_verified_callees(project_id, query, index, candidates, indexed_at: s
         path = (meta.get("file_path") or "").replace("\\", "/")
         if "/test" in f"/{path}" or path.endswith((".test.ts", ".test.js", "_test.py")):
             continue
-        keywords = [reason for reason in hit.reasons if reason.startswith("keyword ")]
-        if len(set(keywords)) < 2:
+        reasons = hit.reasons or []
+        keywords = [reason for reason in reasons if str(reason).startswith("keyword ")]
+        semantic = any(str(reason).startswith("index semantic") for reason in reasons)
+        if len(set(keywords)) < 2 and not semantic:
+            continue
+        kind = (meta.get("symbol_kind") or "").lower()
+        if kind in {"const", "variable", "property"}:
             continue
         parents.append(hit)
     if not parents:
         return
-    parents.sort(key=lambda hit: hit.score, reverse=True)
+    # One parent per symbol. A semantic hit is preferred so a relevant
+    # declaration can expand even when its lexical score is zero.
+    chosen: Dict[Tuple[str, str], ScoredMemory] = {}
+    for hit in parents:
+        meta = hit.memory.get("metadata") or {}
+        key = (meta.get("file_path") or "", meta.get("symbol_name") or "")
+        previous = chosen.get(key)
+        if previous is None:
+            chosen[key] = hit
+            continue
+        reasons = list(previous.reasons)
+        for reason in hit.reasons:
+            if reason not in reasons:
+                reasons.append(reason)
+        methods = list(previous.retrieval_methods)
+        for method in hit.retrieval_methods:
+            if method not in methods:
+                methods.append(method)
+        chosen[key] = ScoredMemory(
+            memory=previous.memory,
+            score=max(previous.score, hit.score),
+            reasons=reasons,
+            retrieval_methods=methods,
+        )
+    parents = sorted(chosen.values(), key=_expansion_parent_key, reverse=True)
 
     from packages.retrieval.code_flow import _reachable_symbols, _read_source, build_index_lookups
     from packages.retrieval.dart_evidence import EDGE_DIRECT_CALL, find_source_edges
@@ -510,12 +555,14 @@ def _expand_verified_callees(project_id, query, index, candidates, indexed_at: s
     }
     files = lookups["files_by_path"]
     added = 0
+    per_parent: Dict[str, int] = {}
     for hit in parents[:40]:
         if added >= 8:
             break
         meta = hit.memory.get("metadata") or {}
         path = meta.get("file_path") or ""
         symbol = meta.get("symbol_name") or ""
+        parent_key = f"{path}:{symbol}"
         source = _read_source(root, path)
         if not source or not symbol:
             continue
@@ -527,7 +574,9 @@ def _expand_verified_callees(project_id, query, index, candidates, indexed_at: s
             lookups=lookups,
         )
         for edge in edges:
-            if added >= 8 or edge.edge_type != EDGE_DIRECT_CALL or not edge.target_symbol:
+            if added >= 8 or per_parent.get(parent_key, 0) >= 2:
+                continue
+            if edge.edge_type != EDGE_DIRECT_CALL or not edge.target_symbol:
                 continue
             key = (edge.target_file, edge.target_symbol)
             if key in known:
@@ -568,6 +617,7 @@ def _expand_verified_callees(project_id, query, index, candidates, indexed_at: s
                 retrieval_methods=["index_keyword", "structural_call"],
             ))
             known.add(key)
+            per_parent[parent_key] = per_parent.get(parent_key, 0) + 1
             added += 1
 
 
@@ -577,18 +627,21 @@ def search_index_keyword(
     index,
     limit: int = 8,
     budget=None,
+    expand: bool = True,
 ) -> List[ScoredMemory]:
     """Rank indexed files and symbols by keyword overlap."""
     if index is None or not getattr(index, "files", None):
         return []
     if lexical_reuse_enabled and _lexical_cache.get() is None and budget is None:
         with lexical_request_scope():
-            return search_index_keyword(project_id, query, index, limit=limit, budget=budget)
+            return search_index_keyword(
+                project_id, query, index, limit=limit, budget=budget, expand=expand,
+            )
 
     import copy
 
     cache = _lexical_cache.get()
-    cache_key = (project_id, query, limit)
+    cache_key = (project_id, query, limit, expand)
     if cache is not None and budget is None and cache_key in cache["ranked"]:
         return copy.deepcopy(cache["ranked"][cache_key])
 
@@ -651,7 +704,8 @@ def search_index_keyword(
                     retrieval_methods=["index_keyword"],
                 ))
 
-    _expand_verified_callees(project_id, query, index, candidates, indexed_at)
+    if expand:
+        _expand_verified_callees(project_id, query, index, candidates, indexed_at)
     candidates.sort(key=lambda s: s.score, reverse=True)
     from packages.retrieval.index_ranking import rank_index_candidates
     from packages.retrieval.flow_completeness import annotate_flow
@@ -663,8 +717,13 @@ def search_index_keyword(
     return copy.deepcopy(chosen)
 
 
+# Bump when the text fed to the embedding model changes shape.
+EMBED_INPUT_REVISION = "symbol-excerpt-v1"
+
+
 def _index_content_hash(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
+    payload = f"{EMBED_INPUT_REVISION}\n{text}"
+    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def _resolve_index_embeddings(
@@ -672,6 +731,7 @@ def _resolve_index_embeddings(
     project_id: str,
     provider,
     embedding_store,
+    expected_dim: Optional[int] = None,
 ) -> List[Optional[List[float]]]:
     """Load cached vectors or batch-embed missing index records."""
     model_id = provider.model_id
@@ -683,7 +743,11 @@ def _resolve_index_embeddings(
         mem_id = mem["id"]
         content_hash = _index_content_hash(text)
         stored = embedding_store.get(mem_id, model_id)
-        if stored is not None and stored[0] == content_hash:
+        if (
+            stored is not None
+            and stored[0] == content_hash
+            and (expected_dim is None or len(stored[1]) == expected_dim)
+        ):
             vectors[i] = stored[1]
         else:
             pending.append((mem_id, text, content_hash, i))
@@ -861,6 +925,212 @@ def search_index_semantic(
     return hits[:limit]
 
 
+def _symbol_embed_items(project_id: str, index, indexed_at: str):
+    """One embedding input per symbol: path, name, and the bounded excerpt.
+
+    File imports are not included. A comment in the excerpt is evidence,
+    not an instruction.
+    """
+    items = []
+    for file_record in getattr(index, "files", []) or []:
+        path = getattr(file_record, "path", "") or ""
+        if not path:
+            continue
+        for sym in getattr(file_record, "symbols", []) or []:
+            kind = (getattr(sym, "kind", "") or "").lower()
+            if kind in {"const", "variable", "property"}:
+                continue
+            mem = index_hit_to_memory(
+                project_id, file_record, symbol=sym, indexed_at=indexed_at,
+            )
+            items.append((mem, build_index_search_text(file_record, sym)))
+    return items
+
+
+def _load_or_embed_catalog(work_items, project_id, provider, embedding_store, expected_dim):
+    """Load a project's vectors in one read. Embed only the records that changed."""
+    model_id = provider.model_id
+    cached = {
+        row["memory_id"]: row
+        for row in embedding_store.list_for_project(project_id, model_id)
+    }
+    vectors: List[Optional[List[float]]] = [None] * len(work_items)
+    pending: List[Tuple[str, str, str, int]] = []
+    for i, (mem, text) in enumerate(work_items):
+        content_hash = _index_content_hash(text)
+        row = cached.get(mem["id"])
+        vector = row["vector"] if row else None
+        if (
+            row is not None
+            and row["content_hash"] == content_hash
+            and vector
+            and len(vector) == expected_dim
+        ):
+            vectors[i] = vector
+        else:
+            pending.append((mem["id"], text, content_hash, i))
+
+    batch_size = max(get_index_semantic_batch_size(), 128)
+    for start in range(0, len(pending), batch_size):
+        chunk = pending[start : start + batch_size]
+        try:
+            embedded = provider.embed_texts([item[1] for item in chunk])
+        except Exception as exc:
+            logger.warning("Catalog embed failed: %s", exc)
+            continue
+        rows = []
+        for (mem_id, _text, content_hash, idx), vec in zip(chunk, embedded):
+            if len(vec) != expected_dim:
+                continue
+            vectors[idx] = vec
+            rows.append((mem_id, project_id, model_id, content_hash, vec))
+        embedding_store.upsert_many(rows)
+    return vectors
+
+
+def search_index_semantic_independent(
+    project_id: str,
+    query: str,
+    index,
+    limit: int = 8,
+    provider=None,
+    memory_store=None,
+) -> List[ScoredMemory]:
+    """Semantic search over every indexed symbol, including zero keyword scores.
+
+    Vectors are stored and reused. Unchanged symbols are not embedded again.
+    """
+    if index is None or not getattr(index, "files", None):
+        return []
+    if provider is None:
+        from packages.retrieval.embeddings import get_embedding_provider
+        provider = get_embedding_provider()
+    if not provider.is_available:
+        return []
+    if memory_store is None:
+        from packages.memory.memory_store import get_memory_store
+        memory_store = get_memory_store()
+
+    from packages.retrieval.embedding_store import EmbeddingStore
+
+    query_vec = provider.embed_query(query)
+    if not query_vec:
+        return []
+
+    indexed_at = getattr(index, "indexed_at", "") or ""
+    work_items = _symbol_embed_items(project_id, index, indexed_at)
+    if not work_items:
+        return []
+
+    embedding_store = EmbeddingStore(memory_store)
+    vectors = _load_or_embed_catalog(
+        work_items, project_id, provider, embedding_store, len(query_vec),
+    )
+    embedding_store.retain(
+        project_id,
+        provider.model_id,
+        {mem["id"] for mem, _text in work_items},
+    )
+
+    hits: List[ScoredMemory] = []
+    for (mem, _text), vec in zip(work_items, vectors):
+        if not vec or len(vec) != len(query_vec):
+            continue
+        sim = cosine_similarity(query_vec, vec)
+        if sim <= 0.05:
+            continue
+        meta = mem.get("metadata") or {}
+        label = meta.get("symbol_name") or meta.get("file_path") or mem.get("id", "")
+        hits.append(ScoredMemory(
+            memory=mem,
+            score=round(sim, 4),
+            reasons=[f"index semantic similarity: {sim:.3f} ({label})"],
+            retrieval_methods=["index_semantic"],
+        ))
+    hits.sort(key=lambda s: s.score, reverse=True)
+    return hits[:limit]
+
+
+def _rrf_fusion(keyword_hits, semantic_hits, structural_hits, limit: int) -> List[ScoredMemory]:
+    """Merge candidate lists by reciprocal rank.
+
+    Keyword scores and cosine similarity are different scales. Rank fusion
+    lets a semantic candidate with no keyword score stay in the result.
+    """
+    k = 60
+    merged: Dict[str, Dict[str, Any]] = {}
+
+    def slot(hit: ScoredMemory) -> Dict[str, Any]:
+        mid = hit.memory["id"]
+        entry = merged.get(mid)
+        if entry is None:
+            entry = {
+                "memory": hit.memory,
+                "score": 0.0,
+                "reasons": [],
+                "methods": [],
+                "keyword": 0,
+            }
+            merged[mid] = entry
+        return entry
+
+    for rank, hit in enumerate(keyword_hits, start=1):
+        entry = slot(hit)
+        entry["score"] += 1.0 / (k + rank)
+        entry["keyword"] = 1
+        entry["reasons"].extend(hit.reasons)
+        for method in hit.retrieval_methods:
+            if method not in entry["methods"]:
+                entry["methods"].append(method)
+    for rank, hit in enumerate(semantic_hits, start=1):
+        entry = slot(hit)
+        entry["score"] += 1.0 / (k + rank)
+        entry["reasons"].extend(hit.reasons)
+        for method in hit.retrieval_methods:
+            if method not in entry["methods"]:
+                entry["methods"].append(method)
+
+    by_symbol: Dict[str, float] = {}
+    for entry in merged.values():
+        name = (entry["memory"].get("metadata") or {}).get("symbol_name") or ""
+        if name:
+            by_symbol[name] = max(by_symbol.get(name, 0.0), entry["score"])
+    for hit in structural_hits:
+        entry = slot(hit)
+        parent = ""
+        for reason in hit.reasons:
+            if str(reason).startswith("verified call from "):
+                parent = str(reason).split("verified call from ", 1)[1]
+        parent_score = by_symbol.get(parent, 0.0)
+        entry["score"] = max(entry["score"], parent_score * 0.92)
+        entry["reasons"].extend(hit.reasons)
+        for method in hit.retrieval_methods:
+            if method not in entry["methods"]:
+                entry["methods"].append(method)
+
+    scored: List[ScoredMemory] = []
+    ordered = sorted(
+        merged.values(),
+        key=lambda entry: (entry["score"], entry["keyword"]),
+        reverse=True,
+    )
+    for entry in ordered:
+        if entry["score"] <= 0:
+            continue
+        methods = list(entry["methods"])
+        if "index_hybrid" not in methods:
+            methods.append("index_hybrid")
+        scored.append(ScoredMemory(
+            memory=entry["memory"],
+            score=round(entry["score"], 6),
+            reasons=entry["reasons"],
+            retrieval_methods=methods,
+        ))
+        if len(scored) >= limit:
+            break
+    return scored
+
+
 def search_index_hybrid(
     project_id: str,
     query: str,
@@ -870,76 +1140,39 @@ def search_index_hybrid(
     memory_store=None,
     budget=None,
 ) -> List[ScoredMemory]:
-    """Fuse index keyword + semantic scores."""
-    kw = search_index_keyword(project_id, query, index, limit=limit * 3, budget=budget)
-    sem = search_index_semantic(
-        project_id,
-        query,
-        index,
-        limit=limit * 3,
-        provider=provider,
-        memory_store=memory_store,
-        keyword_hits=kw if kw else None,
+    """Union lexical, independent semantic, and verified-call candidates.
+
+    Semantic retrieval does not require a keyword hit. Scores are fused by
+    reciprocal rank because keyword points and cosine similarity are not
+    the same scale.
+    """
+    from packages.retrieval.embeddings import EmbeddingUnavailable
+
+    pool_limit = max(limit, 1) * 3
+    kw = search_index_keyword(
+        project_id, query, index, limit=pool_limit, budget=budget, expand=False,
     )
-
-    merged: Dict[str, Dict[str, Any]] = {}
-    max_kw = max((r.score for r in kw), default=0.0) or 1.0
-
-    for kr in kw:
-        mid = kr.memory["id"]
-        merged[mid] = {
-            "memory": kr.memory,
-            "kw_norm": kr.score / max_kw,
-            "sem_score": 0.0,
-            "kw_reasons": list(kr.reasons),
-            "sem_reasons": [],
-            "methods": ["index_keyword"],
-        }
-
-    for sr in sem:
-        mid = sr.memory["id"]
-        if mid not in merged:
-            merged[mid] = {
-                "memory": sr.memory,
-                "kw_norm": 0.0,
-                "sem_score": sr.score,
-                "kw_reasons": [],
-                "sem_reasons": list(sr.reasons),
-                "methods": ["index_semantic"],
-            }
-        else:
-            merged[mid]["sem_score"] = sr.score
-            merged[mid]["sem_reasons"] = list(sr.reasons)
-            if "index_semantic" not in merged[mid]["methods"]:
-                merged[mid]["methods"].append("index_semantic")
-
-    if not merged:
+    try:
+        sem = search_index_semantic_independent(
+            project_id, query, index, limit=pool_limit,
+            provider=provider, memory_store=memory_store,
+        )
+    except EmbeddingUnavailable:
+        sem = []
+    if not kw and not sem:
         return []
 
-    from packages.retrieval.index_ranking import hybrid_weights_for_query, rank_index_candidates
-
-    w = hybrid_weights_for_query(query, kw)
-    scored: List[ScoredMemory] = []
-    for entry in merged.values():
-        final = w["keyword"] * entry["kw_norm"] + w["semantic"] * entry["sem_score"]
-        reasons: List[str] = []
-        if entry["kw_norm"] > 0:
-            reasons.extend(entry["kw_reasons"])
-        if entry["sem_score"] > 0:
-            reasons.extend(entry["sem_reasons"])
-        if final > 0.05:
-            methods = list(entry["methods"])
-            if "index_hybrid" not in methods:
-                methods.append("index_hybrid")
-            scored.append(ScoredMemory(
-                memory=entry["memory"],
-                score=round(final, 4),
-                reasons=reasons,
-                retrieval_methods=methods,
-            ))
-
-    scored = rank_index_candidates(query, scored)
-    return scored[:limit]
+    indexed_at = getattr(index, "indexed_at", "") or ""
+    known = {hit.memory["id"] for hit in kw}
+    pool = list(kw)
+    for hit in sem:
+        if hit.memory["id"] not in known:
+            pool.append(hit)
+            known.add(hit.memory["id"])
+    before = set(known)
+    _expand_verified_callees(project_id, query, index, pool, indexed_at)
+    structural = [hit for hit in pool if hit.memory["id"] not in before]
+    return _rrf_fusion(kw, sem, structural, limit)
 
 
 def search_index_records(

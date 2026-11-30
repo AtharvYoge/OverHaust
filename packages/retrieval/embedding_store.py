@@ -63,13 +63,22 @@ class EmbeddingStore:
         content_hash: str,
         vector: List[float],
     ) -> None:
-        blob = json.dumps(vector)
+        self.upsert_many([(memory_id, project_id, model_id, content_hash, vector)])
+
+    def upsert_many(self, rows) -> None:
+        """Write many vectors in one transaction."""
+        if not rows:
+            return
+        payload = [
+            (memory_id, project_id, model_id, content_hash, json.dumps(vector))
+            for memory_id, project_id, model_id, content_hash, vector in rows
+        ]
         with self.store._connect() as conn:
-            conn.execute("""
+            conn.executemany("""
                 INSERT OR REPLACE INTO memory_embeddings
                 (memory_id, project_id, model_id, content_hash, embedding, updated_at)
                 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (memory_id, project_id, model_id, content_hash, blob))
+            """, payload)
             conn.commit()
 
     def delete_for_memory(self, memory_id: str) -> None:
@@ -79,6 +88,29 @@ class EmbeddingStore:
                 (memory_id,),
             )
             conn.commit()
+
+    def retain(self, project_id: str, model_id: str, memory_ids) -> int:
+        """Drop vectors for this project and model that are no longer indexed.
+
+        Other projects are left untouched.
+        """
+        keep = set(memory_ids)
+        with self.store._connect() as conn:
+            rows = conn.execute(
+                "SELECT memory_id FROM memory_embeddings "
+                "WHERE project_id = ? AND model_id = ?",
+                (project_id, model_id),
+            ).fetchall()
+            stale = [row[0] for row in rows if row[0] not in keep]
+            for start in range(0, len(stale), 200):
+                chunk = stale[start : start + 200]
+                marks = ",".join("?" for _ in chunk)
+                conn.execute(
+                    f"DELETE FROM memory_embeddings WHERE memory_id IN ({marks})",
+                    chunk,
+                )
+            conn.commit()
+        return len(stale)
 
     def list_for_project(
         self, project_id: str, model_id: str
