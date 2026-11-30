@@ -210,6 +210,37 @@ def query_asks_about_generation(query: str) -> bool:
     return any(stem in q_lower for stem in _GENERATION_STEMS)
 
 
+def _flow_name_parts(token: str) -> List[str]:
+    token = token.strip("`'\",:;.")
+    return [
+        part
+        for part in re.split(r"[.#]+", token.replace("::", ".").replace("#", "."))
+        if part
+    ]
+
+
+def explicit_flow_qualifiers(query: str) -> Tuple[List[str], List[str]]:
+    """Qualifier parts of a ``from X to Y`` question, last part included.
+
+    ``from requests.get to send`` yields ``(["requests", "get"], ["send"])``.
+    An unnamed question yields two empty lists.
+    """
+    match = re.search(r"\bfrom\s+(\S+)\s+to\s+(\S+)", query or "", re.IGNORECASE)
+    if not match:
+        return [], []
+    return _flow_name_parts(match.group(1)), _flow_name_parts(match.group(2))
+
+
+def explicit_flow_names(query: str) -> Tuple[str, str]:
+    """Source and destination symbols named by a ``from X to Y`` question.
+
+    Only the final identifier is used, so ``pkg.Type.method`` selects
+    ``method``. An unnamed question returns two empty strings.
+    """
+    source, destination = explicit_flow_qualifiers(query)
+    return (source[-1] if source else "", destination[-1] if destination else "")
+
+
 def classify_flow_traversal_intent(query: str) -> FlowTraversalIntent:
     """Classify how traversal should expand (generic, not project-specific)."""
     q_lower = (query or "").strip().lower()

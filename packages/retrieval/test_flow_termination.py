@@ -250,6 +250,214 @@ def test_neighbor_cache_does_not_reuse_another_functions_receiver(tmp_path):
         os.unlink(db)
 
 
+def test_named_flow_starts_at_the_source_and_reaches_the_destination():
+    """A from/to question walks the source, including a call out of a data file.
+
+    The destination is not treated as the start, and a same-named decoy in
+    another file is not a step.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        files = {
+            "app/api/order_handler.py": (
+                "from app.services.order_service import place_order\n\n"
+                "def handle_order_request(sku, qty):\n"
+                "    return place_order(sku, qty)\n"
+            ),
+            "app/services/order_service.py": (
+                "from app.data.order_repository import save_order\n\n"
+                "def place_order(sku, qty):\n"
+                "    return save_order(sku, qty)\n"
+            ),
+            "app/data/order_repository.py": (
+                "from app.data.db import execute_sql\n\n"
+                "def save_order(sku, qty):\n"
+                "    return execute_sql(sku, qty)\n"
+            ),
+            "app/data/db.py": (
+                "def execute_sql(sku, qty):\n"
+                "    return sku\n"
+            ),
+            "app/legacy/legacy_orders.py": (
+                "def execute_sql(sku, qty):\n"
+                "    return sku\n"
+                "def handle_order_request(sku, qty):\n"
+                "    return sku\n"
+            ),
+        }
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        _store, result, db = _trace(
+            root,
+            "named-flow",
+            "Trace the flow from handle_order_request to execute_sql",
+        )
+        try:
+            assert [(step.file, step.symbol) for step in result.steps] == [
+                ("app/api/order_handler.py", "handle_order_request"),
+                ("app/services/order_service.py", "place_order"),
+                ("app/data/order_repository.py", "save_order"),
+                ("app/data/db.py", "execute_sql"),
+            ]
+            assert result.trace_complete is True
+            assert result.termination == "terminal"
+            assert all("legacy" not in step.file for step in result.steps)
+        finally:
+            os.unlink(db)
+
+
+def test_named_flow_is_incomplete_when_the_destination_is_not_reached():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        path = root / "app" / "api" / "order_handler.py"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            "def handle_order_request(sku):\n"
+            "    return sku\n"
+        )
+        _store, result, db = _trace(
+            root,
+            "named-gap",
+            "Trace the flow from handle_order_request to execute_sql",
+        )
+        try:
+            assert result.steps[0].symbol == "handle_order_request"
+            assert result.trace_complete is False
+            assert result.termination == "unresolved_continuation"
+        finally:
+            os.unlink(db)
+
+
+def test_same_class_name_in_another_package_is_not_the_callee():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        files = {
+            "src/shop/billing/OrderService.java": (
+                "package shop.billing;\n"
+                "public class OrderService {\n"
+                "    public String place(String sku) { return sku; }\n"
+                "}\n"
+            ),
+            "src/shop/legacy/OrderService.java": (
+                "package shop.legacy;\n"
+                "public class OrderService {\n"
+                "    public String place(String sku) { return sku; }\n"
+                "}\n"
+            ),
+            "src/shop/api/Controller.java": (
+                "package shop.api;\n"
+                "import shop.billing.OrderService;\n"
+                "public class Controller {\n"
+                "    private final OrderService service = new OrderService();\n"
+                "    public String handle(String sku) { return service.place(sku); }\n"
+                "}\n"
+            ),
+        }
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        _store, result, db = _trace(
+            root, "two-packages", "Trace the flow from handle to place"
+        )
+        try:
+            assert [(step.file, step.symbol) for step in result.steps] == [
+                ("src/shop/api/Controller.java", "handle"),
+                ("src/shop/billing/OrderService.java", "place"),
+            ]
+            assert all(step.edge_type != "direct_call" or "legacy" not in step.file for step in result.steps)
+            assert result.trace_complete is True
+        finally:
+            os.unlink(db)
+
+
+def test_unrelated_sibling_definition_is_not_a_call():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        files = {
+            "app/data/order_repository.py": (
+                "from app.data.db import execute_sql\n\n"
+                "def save_order(sku):\n"
+                "    return execute_sql(sku)\n"
+            ),
+            "app/data/labels.py": (
+                "def format_label(sku):\n"
+                "    return sku\n"
+            ),
+            "app/data/db.py": (
+                "def execute_sql(sku):\n"
+                "    return sku\n"
+            ),
+        }
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        _store, result, db = _trace(
+            root, "sibling", "Trace the flow from save_order to execute_sql"
+        )
+        try:
+            assert [step.symbol for step in result.steps] == ["save_order", "execute_sql"]
+            assert all(step.symbol != "format_label" for step in result.steps)
+            assert result.steps[1].edge_type == "direct_call"
+        finally:
+            os.unlink(db)
+
+
+def test_import_without_a_call_is_not_a_completed_path():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        files = {
+            "app/api/handler.py": (
+                "from app.services.order_service import place_order\n\n"
+                "def handle(sku):\n"
+                "    return sku\n"
+            ),
+            "app/services/order_service.py": (
+                "def place_order(sku):\n"
+                "    return sku\n"
+            ),
+        }
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        _store, result, db = _trace(
+            root, "import-only", "Trace the flow from handle to place_order"
+        )
+        try:
+            assert result.steps[0].symbol == "handle"
+            assert all(step.edge_type != "direct_call" for step in result.steps)
+            assert result.trace_complete is False
+            assert result.termination == "unresolved_continuation"
+        finally:
+            os.unlink(db)
+
+
+def test_named_start_does_not_gain_its_unique_caller():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        path = root / "app" / "pipeline.py"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            "def outer(sku):\n"
+            "    return start(sku)\n\n"
+            "def start(sku):\n"
+            "    return sku\n"
+        )
+        _store, result, db = _trace(
+            root, "named-start", "Trace the flow from start to execute_sql"
+        )
+        try:
+            assert [step.symbol for step in result.steps] == ["start"]
+            assert result.trace_complete is False
+            assert result.termination == "unresolved_continuation"
+        finally:
+            os.unlink(db)
+
+
 def test_verified_files_replace_distractors_inside_the_budget():
     files = [
         {"path": "src/notes.ts", "relevance_score": 9},

@@ -44,6 +44,8 @@ from packages.retrieval.flow_graph import (
     PartialFlowPath,
     backward_edge_allowed,
     classify_flow_traversal_intent,
+    explicit_flow_names,
+    explicit_flow_qualifiers,
     classify_step_path_role,
     detect_adapter_boundary,
     direction_is_coherent,
@@ -186,6 +188,7 @@ def build_index_lookups(index) -> Dict[str, Any]:
     files_by_path: Dict[str, Any] = {}
     symbols_by_file: Dict[str, List[Any]] = {}
     exports_by_name: Dict[str, List[Tuple[str, Any]]] = {}
+    classes_by_name: Dict[str, List[Tuple[str, Any]]] = {}
 
     for file_record in getattr(index, "files", []) or []:
         path = getattr(file_record, "path", "")
@@ -197,12 +200,15 @@ def build_index_lookups(index) -> Dict[str, Any]:
         for sym in syms:
             if getattr(sym, "exported", False):
                 exports_by_name.setdefault(getattr(sym, "name", ""), []).append((path, sym))
+            if getattr(sym, "kind", "") in ("class", "interface", "struct"):
+                classes_by_name.setdefault(getattr(sym, "name", ""), []).append((path, sym))
 
     indexed_paths = set(files_by_path.keys())
     return {
         "files_by_path": files_by_path,
         "symbols_by_file": symbols_by_file,
         "exports_by_name": exports_by_name,
+        "classes_by_name": classes_by_name,
         "indexed_paths": indexed_paths,
         "callers_by_target": {},
     }
@@ -368,6 +374,59 @@ def _resolve_python_module(module: str, indexed_paths: Set[str]) -> Optional[str
     return None
 
 
+def _files_for_import(
+    importer_path: str,
+    import_str: str,
+    indexed_paths: Set[str],
+) -> List[Tuple[str, str]]:
+    """Indexed files made visible by one import, with an optional symbol filter.
+
+    A resolved module file imports its definitions. A Rust ``use`` path that
+    ends in a name imports that name from the uniquely matching module. A Go
+    import path or a namespace ``using`` imports every file in the one
+    directory that carries that name.
+    """
+    resolved = resolve_import(importer_path, import_str, indexed_paths)
+    if resolved:
+        return [(resolved, "")]
+    text = (import_str or "").strip().replace("\\", "/")
+    if "::" in text:
+        parts = [part for part in text.split("::") if part and part not in {"crate", "self", "super"}]
+        if len(parts) >= 2:
+            module, symbol = parts[-2], parts[-1]
+            hits = [path for path in indexed_paths if PurePosixPath(path).stem == module]
+            if len(hits) == 1:
+                return [(hits[0], symbol)]
+        return []
+    if "/" in text:
+        segment = text.rstrip("/").split("/")[-1]
+        grouped: Dict[str, List[str]] = {}
+        for path in indexed_paths:
+            parent = PurePosixPath(path).parent.as_posix()
+            if PurePosixPath(parent).name == segment:
+                grouped.setdefault(parent, []).append(path)
+        if len(grouped) == 1:
+            return [(path, "") for path in next(iter(grouped.values()))]
+        return []
+    if "." in text and _PYTHON_MODULE.fullmatch(text):
+        relative = text.replace(".", "/")
+        hits = []
+        for path in indexed_paths:
+            stem = PurePosixPath(path).with_suffix("").as_posix()
+            if stem == relative or stem.endswith("/" + relative):
+                hits.append(path)
+        if len(hits) == 1:
+            return [(hits[0], "")]
+        grouped = {}
+        for path in indexed_paths:
+            parent = PurePosixPath(path).parent.as_posix()
+            if parent == relative or parent.endswith("/" + relative):
+                grouped.setdefault(parent, []).append(path)
+        if len(grouped) == 1:
+            return [(path, "") for path in next(iter(grouped.values()))]
+    return []
+
+
 def _import_puts_symbol_in_scope(resolved: str, symbol: Any) -> bool:
     """True when an import makes this definition a legal call target.
 
@@ -377,9 +436,7 @@ def _import_puts_symbol_in_scope(resolved: str, symbol: Any) -> bool:
     """
     if getattr(symbol, "exported", False):
         return True
-    if resolved.endswith(".py"):
-        return getattr(symbol, "kind", "") in ("function", "class")
-    return False
+    return getattr(symbol, "kind", "") in ("function", "class", "method", "interface", "struct")
 
 
 def _step_key(file: str, symbol: str) -> Tuple[str, str]:
@@ -532,13 +589,28 @@ def _reachable_symbols(
     for sym in lookups["symbols_by_file"].get(file_path, []):
         out.append((file_path, sym, "same_file"))
 
+    # Files that share a directory also share a namespace in Go, Java, and C#.
+    # An unqualified Go call, or a same-package Java/C# type, can live in a sibling.
+    if file_path.endswith((".go", ".java", ".cs")):
+        parent = PurePosixPath(file_path).parent.as_posix()
+        suffix = PurePosixPath(file_path).suffix
+        for path, syms in lookups["symbols_by_file"].items():
+            if path == file_path or not path.endswith(suffix):
+                continue
+            if PurePosixPath(path).parent.as_posix() != parent:
+                continue
+            for sym in syms:
+                if getattr(sym, "kind", "") in ("function", "method", "class", "interface", "struct"):
+                    out.append((path, sym, "same_package"))
+
     for imp in getattr(file_record, "imports", []) or []:
-        resolved = resolve_import(file_path, imp, indexed_paths)
-        if not resolved:
-            continue
-        for sym in lookups["symbols_by_file"].get(resolved, []):
-            if _import_puts_symbol_in_scope(resolved, sym):
-                out.append((resolved, sym, f"import:{imp}"))
+        for resolved, only_name in _files_for_import(file_path, imp, indexed_paths):
+            for sym in lookups["symbols_by_file"].get(resolved, []):
+                name = getattr(sym, "name", "")
+                if only_name and name != only_name:
+                    continue
+                if _import_puts_symbol_in_scope(resolved, sym):
+                    out.append((resolved, sym, f"import:{imp}"))
 
     return out
 
@@ -722,14 +794,7 @@ def discover_neighbors(
     if file_record is None:
         return
 
-    from packages.retrieval.index_ranking import classify_code_layer
-
-    current_layer = classify_code_layer(
-        current.file, current.symbol, current.symbol_type
-    )
     if traversal_intent.kind in ("forward_process", "delivery_destination"):
-        if current_layer == "model":
-            return
         if partial and partial.import_edges >= 1 and partial.strong_edges == 0:
             # Do not extend import-only chains without a forward call.
             return
@@ -1037,6 +1102,8 @@ def _classify_stop(steps: List[FlowStep], lookups: Dict[str, Any], root: str, ma
         return "ambiguous_continuation"
     if "unresolved" in reports:
         return "unresolved_continuation"
+    if unvisited:
+        return "unresolved_continuation"
     return "terminal"
 
 
@@ -1051,6 +1118,112 @@ def _flow_outcome(budget: FlowBudget, steps, lookups, root: str, max_steps: int)
         budget.truncated = True
         budget.reason = "step_limit"
     return kind, kind == "terminal"
+
+
+def _step_for_exact_symbol(
+    index,
+    project_id: str,
+    query: str,
+    name: str,
+    qualifiers: Optional[List[str]] = None,
+) -> Optional[FlowStep]:
+    """A step for one indexed symbol whose name is exactly ``name``.
+
+    Several definitions keep their own file identity. A qualifier such as
+    ``requests`` in ``requests.get`` selects the definition whose path
+    contains that qualifier. Otherwise a non-test function is preferred,
+    and the path order is stable.
+    """
+    indexed_at = getattr(index, "indexed_at", "") or ""
+    found = []
+    for file_record in getattr(index, "files", []) or []:
+        path = getattr(file_record, "path", "") or ""
+        for sym in getattr(file_record, "symbols", []) or []:
+            if getattr(sym, "name", "") == name:
+                found.append((file_record, sym, path))
+    if not found:
+        return None
+
+    needles = [part.lower() for part in (qualifiers or []) if part]
+
+    def rank(item):
+        path = item[2].replace("\\", "/").lower()
+        missing = sum(1 for part in needles if part not in path)
+        test = int(any(piece in path for piece in ("/test/", "/tests/", "_test.", ".spec.")))
+        function = 0 if getattr(item[1], "kind", "") in ("function", "method") else 1
+        return (missing, test, function, path)
+
+    file_record, sym, _path = sorted(found, key=rank)[0]
+    _, _, step = _score_step(
+        query, project_id, file_record, symbol=sym, indexed_at=indexed_at
+    )
+    step.reason = "query match"
+    return step
+
+
+def _prepend_unique_caller(
+    steps: List[FlowStep],
+    query: str,
+    project_id: str,
+    index,
+    lookups: Dict[str, Any],
+    traversal_intent,
+    source_name: str,
+) -> List[FlowStep]:
+    """Start one step earlier when the seed has a single verified caller.
+
+    A question that does not name its source can land in the middle of a
+    call chain. One unambiguous caller is the start of that chain. Several
+    callers stay unresolved rather than guessed.
+    """
+    if source_name or not steps:
+        return steps
+    if getattr(traversal_intent, "kind", "") not in ("forward_process", "delivery_destination"):
+        return steps
+    # A question that names the seed, such as "what happens after beginWatch",
+    # already chose its start.
+    if steps[0].symbol and steps[0].symbol.lower() in (query or "").lower():
+        return steps
+    in_path = {(step.file, step.symbol) for step in steps}
+    callers = (lookups.get("callers_by_target") or {}).get((steps[0].file, steps[0].symbol), [])
+    found = []
+    seen = set()
+    for edge in callers:
+        if edge.edge_type != EDGE_CALLER:
+            continue
+        identity = (edge.target_file, edge.target_symbol)
+        if identity in seen or identity in in_path:
+            continue
+        seen.add(identity)
+        found.append(edge)
+    if len(found) != 1:
+        return steps
+    edge = found[0]
+    file_record = lookups["files_by_path"].get(edge.target_file)
+    if file_record is None:
+        return steps
+    symbol = None
+    for sym in lookups["symbols_by_file"].get(edge.target_file, []):
+        if getattr(sym, "name", "") == edge.target_symbol:
+            symbol = sym
+            break
+    if symbol is None:
+        return steps
+    _, _, caller = _score_step(
+        query,
+        project_id,
+        file_record,
+        symbol=symbol,
+        indexed_at=getattr(index, "indexed_at", "") or "",
+    )
+    caller.reason = "query match"
+    caller.edge_type = EDGE_QUERY_MATCH
+    steps[0].edge_type = "direct_call"
+    steps[0].evidence = edge.evidence
+    steps[0].edge_line = edge.line
+    steps[0].reason = "direct call"
+    steps[0].direction = "forward"
+    return [caller] + steps
 
 
 def trace_code_flow(
@@ -1132,7 +1305,17 @@ def trace_code_flow(
             evidence_note="Needs more information — no indexed code matched this question.",
         )
 
-    if first.relevance_score < RELEVANCE_SUFFICIENT:
+    source_parts, _destination_parts = explicit_flow_qualifiers(query)
+    source_name, destination_name = explicit_flow_names(query)
+    named = None
+    if source_name:
+        named = _step_for_exact_symbol(
+            index, project_id, query, source_name, qualifiers=source_parts[:-1]
+        )
+        if named is not None:
+            first = named
+
+    if first.relevance_score < RELEVANCE_SUFFICIENT and named is None:
         return _flow_result(
             project_id,
             query,
@@ -1163,7 +1346,9 @@ def trace_code_flow(
         traversal_intent,
         budget,
     )
-    if refined is not None:
+    if named is not None:
+        first = named
+    elif refined is not None:
         first = refined
 
     if budget.exhausted():
@@ -1182,6 +1367,10 @@ def trace_code_flow(
             traversal_intent,
             budget,
         )
+        steps = _prepend_unique_caller(
+            steps, query, project_id, index, lookups, traversal_intent, source_name
+        )
+        path_score = score_flow_path(steps, query, traversal_intent)
 
     for i, step in enumerate(steps):
         step.path_role = classify_step_path_role(
@@ -1200,11 +1389,21 @@ def trace_code_flow(
     termination, trace_complete = _flow_outcome(
         budget, steps, lookups, root_path or "", max_steps
     )
+    reached_by_call = any(
+        step.symbol == destination_name and is_strong_edge(step.edge_type)
+        for step in steps
+    )
+    if destination_name and not reached_by_call:
+        termination = "unresolved_continuation"
+        trace_complete = False
+    has_import = any(step.edge_type == EDGE_IMPORT for step in steps[1:])
+    has_strong = any(is_strong_edge(step.edge_type) for step in steps[1:])
+    if has_import and not has_strong and termination == "terminal":
+        termination = "unresolved_continuation"
+        trace_complete = False
     evidence_note = _TERMINATION_NOTES.get(termination, "")
     if first.trust_score < 0.55 and all(s.trust_score < 0.55 for s in steps):
         evidence_note = ("Low confidence — only available source. " + evidence_note).strip()
-    has_import = any(step.edge_type == EDGE_IMPORT for step in steps[1:])
-    has_strong = any(is_strong_edge(step.edge_type) for step in steps[1:])
     if has_import and not has_strong:
         evidence_note = (
             evidence_note

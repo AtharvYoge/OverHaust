@@ -88,7 +88,7 @@ _PATTERNS = {
     'function': [
         re.compile(r'^[ \t]*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)', re.M),
         re.compile(r'^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(', re.M),
-        re.compile(r'^[ \t]*(?:export\s+)?(?:async\s+)?def\s+([A-Za-z_][\w]*)', re.M),
+        re.compile(r'^[ \t]*(?:export\s+)?(?:async\s+)?def\s+(?:self\.)?([A-Za-z_][\w]*)', re.M),
         re.compile(r'^[ \t]*(?:public|private|protected|static|[ \t])*[\w<>\[\]]+\s+([a-z][\w]*)\s*\([^)]*\)\s*(?:\{|throws)', re.M),  # java-ish
         re.compile(r'^[ \t]*func\s+(?:\(\w+\s+[\w\[\]*]+\)\s+)?([A-Za-z_][\w]*)\s*\(', re.M),  # go
         # Dart methods: private `_` names, any return type, `{` may be on a later line.
@@ -142,7 +142,10 @@ _IMPORT_PATTERNS = [
     re.compile(r'^[ \t]*import\s+[\'"]([^\'"]+)[\'"]', re.M),                               # dart side-effect
     re.compile(r'^[ \t]*#include\s+[<"]([^>"]+)[>"]', re.M),                                # c/cpp
     re.compile(r'^[ \t]*use\s+([\w:]+)', re.M),                                             # rust
-    re.compile(r'^[ \t]*require\s*\(\s*[\'"]([^\'"]+)[\'"]', re.M),                         # commonjs
+    re.compile(r'require\s*\(\s*[\'"]([^\'"]+)[\'"]'),                                    # commonjs
+    re.compile(r'^[ \t]*require_relative\s+[\'"]([^\'"]+)[\'"]', re.M),                   # ruby
+    re.compile(r'^[ \t]*import\s+([\w.]+)\s*;', re.M),                                    # java
+    re.compile(r'^[ \t]*using\s+([\w.]+)\s*;', re.M),                                     # csharp
     # Go import paths. A slash keeps single-token standard-library names out.
     re.compile(
         r'^[ \t]*(?:import\s+)?"([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+)"',
@@ -527,7 +530,12 @@ def _extract_imports(text: str) -> List[str]:
         for m in pat.finditer(text):
             for g in m.groups():
                 if g:
-                    found.add(g.strip())
+                    value = g.strip()
+                    # require_relative is relative to the current file even
+                    # when the path has no leading dot.
+                    if pat.pattern.startswith(r'^[ \t]*require_relative') and not value.startswith("."):
+                        value = "./" + value
+                    found.add(value)
     for m in _DART_EXPORT_PATTERN.finditer(text):
         found.add(m.group(1).strip())
     return sorted(found)

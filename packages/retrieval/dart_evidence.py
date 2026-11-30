@@ -60,12 +60,14 @@ _DEFINITION_LINE = re.compile(
     r"(?:async\s+)?(?:[\w<>,\[\]?]+\s+)+([A-Za-z_]\w*)\s*\(",
 )
 
-_RECEIVER_CALL = re.compile(r"\.([A-Za-z_]\w*)\s*\(")
+# An optional generic argument list, as in executeSql<Order>(...).
+_TYPE_ARGS = r"(?:\s*<[^()]{0,80}>)?"
+_RECEIVER_CALL = re.compile(r"\.([A-Za-z_]\w*)" + _TYPE_ARGS + r"\s*\(")
 _RECEIVER_IDENT = re.compile(r"([A-Za-z_][\w]*)$")
 _RECEIVER_CONSTRUCT = re.compile(r"([A-Z][A-Za-z0-9_]*)\(\)\s*$")
-_BARE_CALL = re.compile(r"(?<![.\w])([A-Za-z_]\w*)\s*\(")
-_STATIC_CALL = re.compile(r"([A-Z][A-Za-z0-9_]*)\.([A-Za-z_]\w*)\s*\(")
-_CONSTRUCTOR = re.compile(r"(?<![.\w])([A-Z][A-Za-z0-9_]*)\s*\(")
+_BARE_CALL = re.compile(r"(?<![.\w])([A-Za-z_]\w*)" + _TYPE_ARGS + r"\s*\(")
+_STATIC_CALL = re.compile(r"([A-Z][A-Za-z0-9_]*)\.([A-Za-z_]\w*)" + _TYPE_ARGS + r"\s*\(")
+_CONSTRUCTOR = re.compile(r"(?<![.\w])([A-Z][A-Za-z0-9_]*)" + _TYPE_ARGS + r"\s*\(")
 _INHERITANCE = re.compile(
     r"^\s*(?:abstract\s+)?class\s+\w+\s+"
     r"(?:extends|implements|with)\s+([A-Z][A-Za-z0-9_]*)",
@@ -164,8 +166,17 @@ def _symbol_lookup(
     for item in reachable:
         sym = item[1]
         name = getattr(sym, "name", "")
-        if name:
-            by_name.setdefault(name, []).append(item)
+        if not name:
+            continue
+        current = by_name.setdefault(name, [])
+        same_file = [prev for prev in current if prev[0] == item[0]]
+        if same_file:
+            # One file can record the same function twice. Keep a callable kind.
+            if getattr(sym, "kind", "") in ("function", "method") and getattr(same_file[0][1], "kind", "") not in ("function", "method"):
+                current.remove(same_file[0])
+                current.append(item)
+            continue
+        current.append(item)
     return by_name
 
 
@@ -185,6 +196,8 @@ _NOT_A_CALLEE = frozenset({
     "bool", "map", "filter", "range", "enumerate", "zip", "sum", "min", "max",
     "String", "Number", "Boolean", "Object", "Array", "Promise", "Error",
     "Math", "JSON", "console", "require",
+    "Ok", "Err", "Some", "None", "println", "eprintln", "format", "vec",
+    "panic", "todo", "unimplemented", "unreachable", "dbg", "writeln",
 })
 
 
@@ -224,30 +237,39 @@ def find_source_edges(
         A unique method name is enough only when the receiver is unbound.
         A receiver bound to a different class is not a verified call.
         """
+        def known_type(type_name: str) -> bool:
+            if type_name in class_names:
+                return True
+            entries = (lookups or {}).get("classes_by_name", {}).get(type_name) or []
+            return len({path for path, _sym in entries}) == 1
+
         candidates = list(by_name.get(method, []))
         if not candidates or not receiver:
             return candidates if len(candidates) == 1 else []
         bound: List[str] = []
-        if receiver in class_names:
+        if known_type(receiver):
             bound.append(receiver)
         for match in re.finditer(
             rf"\b{re.escape(receiver)}\s*=\s*(?:new\s+)?([A-Z][A-Za-z0-9_]*)\s*\(",
             scoped_source,
         ):
-            if match.group(1) in class_names:
+            if known_type(match.group(1)):
                 bound.append(match.group(1))
         for match in re.finditer(
             rf"\b([A-Z][A-Za-z0-9_]*)\s+{re.escape(receiver)}\b",
             scoped_source,
         ):
-            if match.group(1) in class_names:
+            if known_type(match.group(1)):
                 bound.append(match.group(1))
         bound = list(dict.fromkeys(bound))
         if not bound:
             return candidates if len(candidates) == 1 else []
         if len(bound) != 1:
             return []
-        class_files = {path for path, sym, _via in by_name.get(bound[0], [])}
+        class_files = {path for path, _sym, _via in by_name.get(bound[0], [])}
+        if not class_files:
+            entries = (lookups or {}).get("classes_by_name", {}).get(bound[0]) or []
+            class_files = {path for path, _sym in entries}
         chosen = [item for item in candidates if item[0] in class_files]
         if len(chosen) == 1:
             return chosen
@@ -291,8 +313,11 @@ def find_source_edges(
                 continue
             prefix = line[:m.start()]
             receiver = ""
+            typed_new = re.search(r"([A-Z][A-Za-z0-9_]*)\.new\s*$", prefix)
             constructed = _RECEIVER_CONSTRUCT.search(prefix)
-            if constructed:
+            if typed_new:
+                receiver = typed_new.group(1)
+            elif constructed:
                 receiver = constructed.group(1)
             else:
                 identified = _RECEIVER_IDENT.search(prefix.rstrip())
