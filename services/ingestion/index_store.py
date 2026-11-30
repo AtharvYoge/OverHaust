@@ -85,6 +85,12 @@ class ProjectIndexStore:
                     )
                 except sqlite3.OperationalError:
                     pass
+            try:
+                conn.execute(
+                    "ALTER TABLE project_index_symbols ADD COLUMN excerpt TEXT"
+                )
+            except sqlite3.OperationalError:
+                pass
             conn.commit()
 
     def load_index(self, project_id: str) -> Optional[ProjectIndex]:
@@ -148,11 +154,12 @@ class ProjectIndexStore:
                 for sym in f.symbols:
                     conn.execute("""
                         INSERT INTO project_index_symbols
-                        (project_id, file_path, name, kind, line, exported)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        (project_id, file_path, name, kind, line, exported, excerpt)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, (
                         index.project_id, f.path, sym.name, sym.kind,
                         sym.line, 1 if sym.exported else 0,
+                        getattr(sym, "excerpt", "") or "",
                     ))
             conn.commit()
 
@@ -366,9 +373,11 @@ class ProjectIndexStore:
 
         syms_by_path: Dict[str, List[Symbol]] = {}
         for s in sym_rows:
+            keys = s.keys()
             syms_by_path.setdefault(s["file_path"], []).append(Symbol(
                 name=s["name"], kind=s["kind"], file_path=s["file_path"],
                 line=int(s["line"]), exported=bool(s["exported"]),
+                excerpt=(s["excerpt"] or "") if "excerpt" in keys else "",
             ))
 
         files: List[FileIndex] = []

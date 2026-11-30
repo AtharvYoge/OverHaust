@@ -28,17 +28,19 @@ logger = logging.getLogger(__name__)
 
 
 def build_index_search_text(file_record, symbol=None) -> str:
-    """Build searchable text from index metadata only (no fabricated summaries)."""
+    """Build searchable text from the path, the symbol, and its bounded excerpt."""
     path = getattr(file_record, "path", "") or ""
     parts = [path.replace("/", " ").replace("_", " ")]
     symbols = getattr(file_record, "symbols", []) or []
     if symbol is not None:
         parts.append(getattr(symbol, "name", ""))
         parts.append(getattr(symbol, "kind", ""))
+        parts.append(getattr(symbol, "excerpt", "") or "")
     else:
         parts.extend(getattr(s, "name", "") for s in symbols[:20])
-    parts.extend(getattr(file_record, "imports", []) or [])
-    parts.extend(getattr(file_record, "exports", []) or [])
+        parts.extend(getattr(file_record, "exports", []) or [])
+        # Imports describe the file. A method does not match a module it never uses.
+        parts.extend(getattr(file_record, "imports", []) or [])
     return " ".join(p for p in parts if p)
 
 
@@ -222,13 +224,38 @@ def _metadata_without_path(search_text: str, path: str) -> str:
 
 
 def _keyword_variants(word: str) -> set:
-    """Singular and plural forms. ``point`` does not become ``pointer``."""
-    variants = {word}
-    if word.endswith("s") and len(word) > 3:
-        variants.add(word[:-1])
-    else:
-        variants.add(word + "s")
-    return variants
+    """Plural and verb-inflection forms. ``point`` does not become ``pointer``.
+
+    ``created`` matches ``create`` and ``creates``. ``saved`` matches ``save``.
+    This is English inflection, not a list of domain synonyms.
+    """
+    raw = (word or "").lower()
+    variants = {raw}
+    if len(raw) > 3 and raw.endswith("s") and not raw.endswith("ss"):
+        variants.add(raw[:-1])
+    elif raw:
+        variants.add(raw + "s")
+    if len(raw) > 4 and raw.endswith("es"):
+        variants.add(raw[:-2])
+    if len(raw) > 5 and raw.endswith("ing"):
+        stem = raw[:-3]
+        if len(stem) >= 4:
+            variants.add(stem)
+        if len(stem) >= 3:
+            variants.add(stem + "e")
+    if len(raw) > 4 and raw.endswith("ed"):
+        stem = raw[:-2]
+        if len(stem) >= 4:
+            variants.add(stem)
+        if len(stem) >= 3:
+            variants.add(stem + "e")
+    if raw and not raw.endswith(("ed", "ing")):
+        variants.add(raw + "ed")
+        variants.add(raw + "ing")
+        if raw.endswith("e"):
+            variants.add(raw[:-1] + "ing")
+            variants.add(raw + "d")
+    return {item for item in variants if len(item) >= 3}
 
 
 def _path_term_match(path: str, term: str) -> bool:
@@ -270,6 +297,32 @@ def _suppress_entry_lexical(query: str, term: str, path: str, entry_role: Option
     if classify_structural_intent(query) not in {"application_entry", "entry_effect"}:
         return False
     return not _is_conventional_entry_path(path)
+
+
+def _operation_mention_is_weak(term: str, symbol_name: Optional[str], symbol_kind: str) -> bool:
+    """An operation verb is weak evidence when it is the whole name or a local.
+
+    ``saved`` and ``const savedCustomer = ... create()`` mention the
+    operation without being the implementation that performs it.
+    """
+    from packages.retrieval.index_ranking import (
+        _OPERATION_VERBS,
+        _camel_segments,
+        _term_is_operation,
+    )
+
+    if not _term_is_operation(term):
+        return False
+    if (symbol_kind or "").lower() in {"const", "variable", "property"}:
+        return True
+    if not symbol_name:
+        return False
+    parts = [part for part in _camel_segments(symbol_name) if len(part) >= 3]
+    if not parts and len(symbol_name) >= 3:
+        parts = [symbol_name.lower()]
+    return bool(parts) and all(
+        part in _OPERATION_VERBS or _term_is_operation(part) for part in parts
+    )
 
 
 def score_index_record(
@@ -327,7 +380,10 @@ def score_index_record(
         content_hit = any(_matches_index_term(content_text, variant) for variant in variants)
         path_hit = any(_path_term_match(path, variant) for variant in variants)
         if content_hit:
-            matched += 1
+            weight = 1.0
+            if _operation_mention_is_weak(qw, symbol_name, symbol_kind):
+                weight = 0.35
+            matched += weight
             content_matched = True
             reasons.append(f"keyword '{qw}'")
         elif path_hit:
@@ -416,6 +472,105 @@ def _structural_sets(query: str, files):
     return set(), set(), set(), set()
 
 
+def _expand_verified_callees(project_id, query, index, candidates, indexed_at: str) -> None:
+    """Add callees of a symbol that already matched more than one query term.
+
+    The link has to be a direct call. An import does not add a candidate.
+    The callee keeps a lower score than the symbol that called it.
+    """
+    root = getattr(index, "root_path", "") or ""
+    if not root or not candidates:
+        return
+    parents = []
+    for hit in candidates:
+        meta = hit.memory.get("metadata") or {}
+        if meta.get("record_type") != "indexed_symbol":
+            continue
+        path = (meta.get("file_path") or "").replace("\\", "/")
+        if "/test" in f"/{path}" or path.endswith((".test.ts", ".test.js", "_test.py")):
+            continue
+        keywords = [reason for reason in hit.reasons if reason.startswith("keyword ")]
+        if len(set(keywords)) < 2:
+            continue
+        parents.append(hit)
+    if not parents:
+        return
+    parents.sort(key=lambda hit: hit.score, reverse=True)
+
+    from packages.retrieval.code_flow import _reachable_symbols, _read_source, build_index_lookups
+    from packages.retrieval.dart_evidence import EDGE_DIRECT_CALL, find_source_edges
+
+    lookups = build_index_lookups(index)
+    known = {
+        (
+            (hit.memory.get("metadata") or {}).get("file_path"),
+            (hit.memory.get("metadata") or {}).get("symbol_name"),
+        )
+        for hit in candidates
+    }
+    files = lookups["files_by_path"]
+    added = 0
+    for hit in parents[:40]:
+        if added >= 8:
+            break
+        meta = hit.memory.get("metadata") or {}
+        path = meta.get("file_path") or ""
+        symbol = meta.get("symbol_name") or ""
+        source = _read_source(root, path)
+        if not source or not symbol:
+            continue
+        edges = find_source_edges(
+            source,
+            path,
+            _reachable_symbols(path, lookups),
+            current_symbol=symbol,
+            lookups=lookups,
+        )
+        for edge in edges:
+            if added >= 8 or edge.edge_type != EDGE_DIRECT_CALL or not edge.target_symbol:
+                continue
+            key = (edge.target_file, edge.target_symbol)
+            if key in known:
+                continue
+            file_record = files.get(edge.target_file)
+            if file_record is None:
+                continue
+            callee = next(
+                (
+                    item
+                    for item in lookups["symbols_by_file"].get(edge.target_file, [])
+                    if getattr(item, "name", "") == edge.target_symbol
+                ),
+                None,
+            )
+            if callee is None:
+                continue
+            score, reasons = score_index_record(
+                query,
+                build_index_search_text(file_record, callee),
+                edge.target_file,
+                symbol_name=edge.target_symbol,
+                symbol_kind=getattr(callee, "kind", ""),
+                is_config=getattr(file_record, "is_config", False),
+                **_role_kwargs(file_record),
+            )
+            # A connected implementation stays visible even when its own
+            # name shares no query word. It stays below the caller.
+            carried = max(score, 0.0) + 0.5
+            carried = min(carried, max(hit.score - 0.05, 0.1))
+            mem = index_hit_to_memory(
+                project_id, file_record, symbol=callee, indexed_at=indexed_at
+            )
+            candidates.append(ScoredMemory(
+                memory=mem,
+                score=round(carried, 4),
+                reasons=(reasons or []) + [f"verified call from {symbol}"],
+                retrieval_methods=["index_keyword", "structural_call"],
+            ))
+            known.add(key)
+            added += 1
+
+
 def search_index_keyword(
     project_id: str,
     query: str,
@@ -496,6 +651,7 @@ def search_index_keyword(
                     retrieval_methods=["index_keyword"],
                 ))
 
+    _expand_verified_callees(project_id, query, index, candidates, indexed_at)
     candidates.sort(key=lambda s: s.score, reverse=True)
     from packages.retrieval.index_ranking import rank_index_candidates
     from packages.retrieval.flow_completeness import annotate_flow

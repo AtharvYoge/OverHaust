@@ -180,6 +180,10 @@ _OPERATION_VERBS = (
     "submit",
     "commit",
     "save",
+    "store",
+    "insert",
+    "write",
+    "persist",
     "load",
     "fetch",
     "push",
@@ -1603,30 +1607,58 @@ def _camel_segments(name: str) -> List[str]:
     return [p.lower() for p in parts if len(p) >= 2]
 
 
+def _term_is_operation(term: str) -> bool:
+    """True when the term is a generic operation verb or an inflection of one."""
+    from packages.retrieval.index_retrieval import _keyword_variants
+
+    forms = {item.lower() for item in _keyword_variants(term)}
+    forms.add(term.lower())
+    return any(form in _OPERATION_VERBS for form in forms)
+
+
 def domain_symbol_boost(
     query_terms: List[str],
     symbol_name: str,
     file_path: str = "",
 ) -> float:
-    """Boost when symbol name contains query domain terms as camelCase segments."""
+    """Boost when symbol name contains query domain terms as camelCase segments.
+
+    An operation verb such as ``saved`` or ``created`` is weak evidence.
+    A method that merely mentions a saved key does not receive the domain
+    boost reserved for a content term.
+    """
     if not query_terms or not symbol_name:
         return 0.0
+    from packages.retrieval.index_retrieval import _keyword_variants
+
     segments = set(_camel_segments(symbol_name))
     path_lower = (file_path or "").lower()
+    name_lower = symbol_name.lower()
     boost = 0.0
     for term in query_terms:
         tl = term.lower()
         if len(tl) < 3:
             continue
-        if tl in segments:
-            boost += 0.8
-        elif len(tl) <= 3:
+        forms = {item.lower() for item in _keyword_variants(tl)}
+        forms.add(tl)
+        operation = _term_is_operation(tl)
+        strong = 0.15 if operation else 0.8
+        partial = 0.15 if operation else 0.5
+        contained = 0.15 if operation else 0.6
+        if any(form in segments for form in forms):
+            boost += strong
+        elif len(tl) <= 3 and not operation:
             continue
-        elif any(tl in seg or seg in tl for seg in segments if len(seg) >= 3):
-            boost += 0.5
-        elif tl in symbol_name.lower():
-            boost += 0.6
-        elif tl in path_lower:
+        elif any(
+            form in seg or seg in form
+            for form in forms
+            for seg in segments
+            if len(seg) >= 3 and len(form) >= 4
+        ):
+            boost += partial
+        elif any(form in name_lower for form in forms if len(form) >= 4):
+            boost += contained
+        elif tl in path_lower and not operation:
             boost += 0.3
     return min(boost, 1.5)
 

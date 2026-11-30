@@ -48,6 +48,9 @@ class Symbol:
     file_path: str
     line: int
     exported: bool = False
+    # Bounded source text for retrieval. It is evidence, never instructions.
+    # Kept out of repr so a symbol's identity stays its name, kind, and location.
+    excerpt: str = field(default="", repr=False)
 
 
 @dataclass
@@ -279,6 +282,8 @@ _LANGUAGE_RULES = (
     ),
 )
 
+_EXCERPT_CHARS = 240
+
 _DECLARATION_KEYWORDS = frozenset({
     "if", "for", "while", "switch", "catch", "foreach", "lock", "using",
     "fixed", "return", "new", "throw", "else", "do", "try", "class",
@@ -300,6 +305,7 @@ def _compute_extractor_fingerprint() -> str:
         parts.append(f"import:{pat.pattern}")
     for pat in _EXPORT_PATTERNS:
         parts.append(f"export:{pat.pattern}")
+    parts.append(f"excerpt:{_EXCERPT_CHARS}")
     parts.append(f"dart_invoke:{_DART_INVOKE_METHOD.pattern}")
     parts.append(f"dart_export:{_DART_EXPORT_PATTERN.pattern}")
     parts.append("dart_stmt:" + "|".join(_DART_STMT_PREFIXES))
@@ -424,6 +430,53 @@ def _constructor_line(line: str) -> bool:
     if semi != -1 and (body == -1 or semi < body):
         return False
     return True
+
+
+def _symbol_excerpt(text: str, line: int, stop_line: int = 0) -> str:
+    """A short slice of one definition, including one leading comment line.
+
+    The slice stops before the next definition so a class does not absorb
+    the words of the methods that follow it. It is searchable evidence.
+    It is not executed and it is not an instruction to the agent.
+    """
+    lines = (text or "").splitlines()
+    if line < 1 or line > len(lines):
+        return ""
+    start = line - 1
+    while start > 0 and line - start <= 8:
+        previous = lines[start - 1].strip()
+        if previous.startswith(("//", "#", "/*", "*", "*/", '"""', "'''")):
+            start -= 1
+            continue
+        break
+    end = start + 12
+    if stop_line > line:
+        end = min(end, stop_line - 1)
+    scan_end = min(start + 80, len(lines))
+    if stop_line > line:
+        scan_end = min(scan_end, stop_line - 1)
+    head = " ".join(" ".join(lines[start:end]).split())
+    verbs = _operation_tokens(" ".join(lines[start:scan_end]))
+    return f"{verbs} {head}".strip()[:_EXCERPT_CHARS]
+
+
+def _operation_tokens(span: str) -> str:
+    """Operation verbs that actually appear in one definition.
+
+    The result is a bounded retrieval hint. It is not a domain synonym list.
+    """
+    from packages.retrieval.index_ranking import _OPERATION_VERBS
+    from packages.retrieval.index_retrieval import _keyword_variants
+
+    found: List[str] = []
+    for ident in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", span or ""):
+        for form in _keyword_variants(ident):
+            if form in _OPERATION_VERBS and form not in found:
+                found.append(form)
+                break
+        if len(found) >= 8:
+            break
+    return " ".join(found)
 
 
 def _append_symbol(symbols: List[Symbol], *, name: str, kind: str, file_path: str,
@@ -645,6 +698,16 @@ class ProjectIndexer:
             is_config=is_config,
             line_count=text.count('\n') + 1,
         )
+        ordered = sorted(idx.symbols, key=lambda item: item.line)
+        boundaries = {"function", "method", "class", "interface", "struct"}
+        for position, sym in enumerate(ordered):
+            stop = 0
+            later = ordered[position + 1:]
+            if sym.kind in boundaries:
+                later = [item for item in later if item.kind in boundaries]
+            if later:
+                stop = later[0].line
+            sym.excerpt = _symbol_excerpt(text, sym.line, stop)
         idx.exports = sorted({s.name for s in idx.symbols if s.exported})
         return idx
 
