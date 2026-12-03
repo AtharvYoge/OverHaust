@@ -1390,6 +1390,21 @@ def assemble_agent_context(
                     evidence_note, omitted, insufficient,
                 )
 
+        if not insufficient:
+            from packages.knowledge.operation_evidence import assess_operations
+            operation_state, operation_note = assess_operations(prompt, relevant_files)
+            if operation_state == "insufficient":
+                insufficient = True
+                evidence_note = operation_note
+                relevant_files = []
+                relevant_symbols = []
+                evidence_items = []
+                relationships = []
+                code_flow = None
+                code_flow_included = False
+            elif operation_state == "partial":
+                evidence_note = operation_note
+
         if not insufficient and not evidence_note:
             evidence_note = _delivered_identifier_note(prompt, relevant_files)
 
