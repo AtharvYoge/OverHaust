@@ -672,6 +672,47 @@ def _downgrade_documentation(
     return _partial("Low confidence — the best match is a documentation file.")
 
 
+def _connected_operation_evidence(scored: List[Any], query: str) -> bool:
+    """Find complementary operations linked by an indexed direct call.
+
+    A semantic match identifies a possible caller, while the source-backed
+    call and two requested operations corroborate it. Neither a cosine score
+    nor a fused ranking score is treated as a confidence probability.
+    """
+    from packages.retrieval.index_retrieval import _operation_coverage
+
+    parents = {}
+    for hit in scored[:5]:
+        meta = _metadata(hit)
+        if meta.get("record_type") != "indexed_symbol":
+            continue
+        if not any(reason.startswith("index semantic similarity:") for reason in _reasons(hit)):
+            continue
+        path = str(meta.get("file_path") or "")
+        symbol = str(meta.get("symbol_name") or "")
+        if path and symbol:
+            parents[(path, symbol)] = hit
+    if not parents:
+        return False
+
+    for hit in scored:
+        meta = _metadata(hit)
+        if meta.get("record_type") != "indexed_symbol":
+            continue
+        callee_path = str(meta.get("file_path") or "")
+        callee_symbol = str(meta.get("symbol_name") or "")
+        if not callee_path or not callee_symbol:
+            continue
+        for (parent_path, parent_symbol) in parents:
+            if callee_path == parent_path:
+                continue
+            if f"verified call from {parent_path}:{parent_symbol}" not in _reasons(hit):
+                continue
+            if _operation_coverage(query, f"{parent_symbol} {callee_symbol}") >= 2:
+                return True
+    return False
+
+
 def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any]:
     """
     Decide if retrieved evidence is sufficient for context assembly.
@@ -730,6 +771,15 @@ def assess_evidence(scored_trusted: List[Any], query: str = "") -> Dict[str, Any
         scored_trusted, query
     ):
         return _unmatched_note()
+    if (
+        structural == "general_retrieval"
+        and not absence
+        and _connected_operation_evidence(scored_trusted, query)
+    ):
+        return _downgrade_documentation(
+            query, path, structural,
+            _partial("Low confidence — semantic evidence is supported by a verified call across requested operations."),
+        )
     if (
         structural == "general_retrieval"
         and not absence

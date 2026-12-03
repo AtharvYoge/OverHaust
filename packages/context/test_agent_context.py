@@ -11,6 +11,7 @@ from packages.context.agent_context import (
     MAX_PROMPT_LENGTH,
     MCP_MAX_PROMPT_LENGTH,
     _build_context_text,
+    _delivered_identifier_note,
     assemble_agent_context,
     invoke_context_request,
     is_call_delegation_question,
@@ -157,7 +158,7 @@ def test_gold_files_do_not_change_delivered_context(temp_store, monkeypatch, tmp
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-def test_assemble_agent_context_returns_indexed_symbols(temp_store):
+def test_assemble_agent_context_returns_indexed_symbols(temp_store, monkeypatch):
     tmpdir = tempfile.mkdtemp()
     try:
         root = Path(tmpdir)
@@ -166,6 +167,17 @@ def test_assemble_agent_context_returns_indexed_symbols(temp_store):
         from services.ingestion.index_store import ProjectIndexStore
 
         ProjectIndexStore(temp_store).sync_project("ctx-p", str(root))
+        from packages.context.context_engine import ContextAssembler
+
+        original_init = ContextAssembler.__init__
+
+        def fail_on_second_search(self, *args, **kwargs):
+            original_init(self, *args, **kwargs)
+            self._search_scored = lambda *_args, **_kwargs: pytest.fail(
+                "context repeated the scored search"
+            )
+
+        monkeypatch.setattr(ContextAssembler, "__init__", fail_on_second_search)
 
         result = assemble_agent_context(
             "ctx-p",
@@ -183,6 +195,19 @@ def test_assemble_agent_context_returns_indexed_symbols(temp_store):
         assert "kot" in result.summary.lower() or "KOT" in result.summary
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def test_high_confidence_needs_named_identifiers_in_delivered_source():
+    query = "Where is res.cookie tested?"
+    unrelated = [{"path": "test/cookie-sessions.js",
+                  "snippet": "// res.cookie is mentioned here\ntest('sessions', () => {});"}]
+    assert _delivered_identifier_note(query, unrelated).startswith("Low confidence")
+    incidental = [{"path": "test/res.append.js", "snippet": "res.cookie('foo', 'bar');"}]
+    assert _delivered_identifier_note(query, incidental).startswith("Low confidence")
+    supported = [{"path": "test/res.cookie.js",
+                  "snippet": "res.cookie('session', 'value');"}]
+    assert _delivered_identifier_note(query, supported) == ""
+    assert _delivered_identifier_note("Where is context assembled?", unrelated) == ""
 
 
 def test_partial_evidence_note_stays_visible_with_files():

@@ -471,12 +471,11 @@ def _structural_sets(query: str, files):
     return set(), set(), set(), set()
 
 
-def _expansion_parent_key(hit: ScoredMemory) -> Tuple[int, int, float]:
-    """Prefer a semantically relevant definition that covers several operations."""
+def _expansion_parent_key(hit: ScoredMemory) -> Tuple[float, int]:
+    """Prefer the strongest fused evidence, then broader operation coverage."""
     from packages.retrieval.index_ranking import _term_is_operation
 
     reasons = hit.reasons or []
-    semantic = 1 if any(str(reason).startswith("index semantic") for reason in reasons) else 0
     operations = set()
     for reason in reasons:
         text = str(reason)
@@ -485,10 +484,49 @@ def _expansion_parent_key(hit: ScoredMemory) -> Tuple[int, int, float]:
         term = text.split("'", 2)[1] if text.count("'") >= 2 else ""
         if term and _term_is_operation(term):
             operations.add(term.lower())
-    return semantic, len(operations), hit.score
+    return hit.score, len(operations)
 
 
-def _expand_verified_callees(project_id, query, index, candidates, indexed_at: str) -> None:
+def _verified_parent_identity(reasons) -> Optional[Tuple[str, str]]:
+    """Return the source parent recorded by a verified-call expansion.
+
+    The path-qualified form avoids connecting a callee to an unrelated symbol
+    with the same name in another module. Older evidence without that identity
+    is deliberately not promoted.
+    """
+    for reason in reasons or []:
+        text = str(reason)
+        if not text.startswith("verified call from "):
+            continue
+        value = text.removeprefix("verified call from ")
+        if ":" not in value:
+            continue
+        path, symbol = value.rsplit(":", 1)
+        if path and symbol:
+            return path, symbol
+    return None
+
+
+_OPERATION_FAMILIES = (
+    frozenset({"create", "insert", "add", "new", "build"}),
+    frozenset({"save", "persist", "write", "store", "update"}),
+    frozenset({"validate", "verify", "check"}),
+    frozenset({"error", "fail", "throw", "reject"}),
+)
+
+
+def _operation_coverage(query: str, symbol: str) -> int:
+    """Count requested operation families reflected in a callee identifier."""
+    from packages.retrieval.index_ranking import _definition_tokens
+
+    query_tokens = {form for token in _definition_tokens(query)
+                    for form in _keyword_variants(token)}
+    symbol_tokens = set(_definition_tokens(symbol))
+    return sum(bool(query_tokens & family) and bool(symbol_tokens & family)
+               for family in _OPERATION_FAMILIES)
+
+
+def _expand_verified_callees(project_id, query, index, candidates, indexed_at: str, semantic_scores=None) -> None:
     """Add callees of a symbol that already matched more than one query term.
 
     The link has to be a direct call. An import does not add a candidate.
@@ -573,7 +611,39 @@ def _expand_verified_callees(project_id, query, index, candidates, indexed_at: s
             current_symbol=symbol,
             lookups=lookups,
         )
+        ranked_edges = []
         for edge in edges:
+            if edge.edge_type != EDGE_DIRECT_CALL or not edge.target_symbol:
+                continue
+            file_record = files.get(edge.target_file)
+            if file_record is None:
+                continue
+            callee = next((item for item in lookups["symbols_by_file"].get(edge.target_file, [])
+                           if getattr(item, "name", "") == edge.target_symbol), None)
+            if callee is None:
+                continue
+            callee_score, callee_reasons = score_index_record(
+                query, build_index_search_text(file_record, callee), edge.target_file,
+                symbol_name=edge.target_symbol, symbol_kind=getattr(callee, "kind", ""),
+                is_config=getattr(file_record, "is_config", False), **_role_kwargs(file_record),
+            )
+            semantic_score = (semantic_scores or {}).get((edge.target_file, edge.target_symbol), 0.0)
+            coverage = _operation_coverage(query, edge.target_symbol)
+            ranked_edges.append((coverage, semantic_score, callee_score, edge, file_record, callee, callee_reasons))
+        # Closely related calls into one resolved implementation file provide
+        # a stronger evidence group than an isolated helper call. Similarity
+        # remains the primary signal within that group.
+        ranked_edges.sort(
+            key=lambda item: (
+                item[0], item[1] + 0.05 * any(
+                    other[3].target_file == item[3].target_file
+                    and other[3].target_symbol != item[3].target_symbol
+                    and abs(other[3].line - item[3].line) <= 3
+                    for other in ranked_edges
+                ), item[1], item[2]
+            ), reverse=True,
+        )
+        for _coverage, _semantic_score, score, edge, file_record, callee, reasons in ranked_edges:
             if added >= 8 or per_parent.get(parent_key, 0) >= 2:
                 continue
             if edge.edge_type != EDGE_DIRECT_CALL or not edge.target_symbol:
@@ -581,28 +651,6 @@ def _expand_verified_callees(project_id, query, index, candidates, indexed_at: s
             key = (edge.target_file, edge.target_symbol)
             if key in known:
                 continue
-            file_record = files.get(edge.target_file)
-            if file_record is None:
-                continue
-            callee = next(
-                (
-                    item
-                    for item in lookups["symbols_by_file"].get(edge.target_file, [])
-                    if getattr(item, "name", "") == edge.target_symbol
-                ),
-                None,
-            )
-            if callee is None:
-                continue
-            score, reasons = score_index_record(
-                query,
-                build_index_search_text(file_record, callee),
-                edge.target_file,
-                symbol_name=edge.target_symbol,
-                symbol_kind=getattr(callee, "kind", ""),
-                is_config=getattr(file_record, "is_config", False),
-                **_role_kwargs(file_record),
-            )
             # A connected implementation stays visible even when its own
             # name shares no query word. It stays below the caller.
             carried = max(score, 0.0) + 0.5
@@ -613,7 +661,7 @@ def _expand_verified_callees(project_id, query, index, candidates, indexed_at: s
             candidates.append(ScoredMemory(
                 memory=mem,
                 score=round(carried, 4),
-                reasons=(reasons or []) + [f"verified call from {symbol}"],
+                reasons=(reasons or []) + [f"verified call from {path}:{symbol}"],
                 retrieval_methods=["index_keyword", "structural_call"],
             ))
             known.add(key)
@@ -944,7 +992,18 @@ def _symbol_embed_items(project_id: str, index, indexed_at: str):
                 project_id, file_record, symbol=sym, indexed_at=indexed_at,
             )
             items.append((mem, build_index_search_text(file_record, sym)))
-    return items
+    # Overloaded declarations can share a file and name but have different
+    # excerpts. Their retrieval identity is intentionally the same; their
+    # embedding storage identity must distinguish the different inputs.
+    from collections import Counter
+
+    counts = Counter(mem["id"] for mem, _text in items)
+    return [
+        (mem, text,
+         f"{mem['id']}:{_index_content_hash(text)}" if counts[mem["id"]] > 1
+         else mem["id"])
+        for mem, text in items
+    ]
 
 
 def _load_or_embed_catalog(work_items, project_id, provider, embedding_store, expected_dim):
@@ -956,9 +1015,9 @@ def _load_or_embed_catalog(work_items, project_id, provider, embedding_store, ex
     }
     vectors: List[Optional[List[float]]] = [None] * len(work_items)
     pending: List[Tuple[str, str, str, int]] = []
-    for i, (mem, text) in enumerate(work_items):
+    for i, (mem, text, embedding_id) in enumerate(work_items):
         content_hash = _index_content_hash(text)
-        row = cached.get(mem["id"])
+        row = cached.get(embedding_id)
         vector = row["vector"] if row else None
         if (
             row is not None
@@ -968,7 +1027,7 @@ def _load_or_embed_catalog(work_items, project_id, provider, embedding_store, ex
         ):
             vectors[i] = vector
         else:
-            pending.append((mem["id"], text, content_hash, i))
+            pending.append((embedding_id, text, content_hash, i))
 
     batch_size = max(get_index_semantic_batch_size(), 128)
     for start in range(0, len(pending), batch_size):
@@ -1029,11 +1088,11 @@ def search_index_semantic_independent(
     embedding_store.retain(
         project_id,
         provider.model_id,
-        {mem["id"] for mem, _text in work_items},
+        {embedding_id for _mem, _text, embedding_id in work_items},
     )
 
     hits: List[ScoredMemory] = []
-    for (mem, _text), vec in zip(work_items, vectors):
+    for (mem, _text, _embedding_id), vec in zip(work_items, vectors):
         if not vec or len(vec) != len(query_vec):
             continue
         sim = cosine_similarity(query_vec, vec)
@@ -1090,19 +1149,19 @@ def _rrf_fusion(keyword_hits, semantic_hits, structural_hits, limit: int) -> Lis
             if method not in entry["methods"]:
                 entry["methods"].append(method)
 
-    by_symbol: Dict[str, float] = {}
+    by_symbol: Dict[Tuple[str, str], float] = {}
     for entry in merged.values():
-        name = (entry["memory"].get("metadata") or {}).get("symbol_name") or ""
-        if name:
-            by_symbol[name] = max(by_symbol.get(name, 0.0), entry["score"])
+        meta = entry["memory"].get("metadata") or {}
+        key = (meta.get("file_path") or "", meta.get("symbol_name") or "")
+        if all(key):
+            by_symbol[key] = max(by_symbol.get(key, 0.0), entry["score"])
     for hit in structural_hits:
         entry = slot(hit)
-        parent = ""
-        for reason in hit.reasons:
-            if str(reason).startswith("verified call from "):
-                parent = str(reason).split("verified call from ", 1)[1]
-        parent_score = by_symbol.get(parent, 0.0)
-        entry["score"] = max(entry["score"], parent_score * 0.92)
+        parent_score = by_symbol.get(_verified_parent_identity(hit.reasons), 0.0)
+        # A direct callee is complementary implementation evidence, rather
+        # than a weaker lexical duplicate. Keep it adjacent to a source-backed
+        # parent so it can survive the bounded file-selection stage.
+        entry["score"] = max(entry["score"], parent_score * 0.7)
         entry["reasons"].extend(hit.reasons)
         for method in hit.retrieval_methods:
             if method not in entry["methods"]:
@@ -1122,7 +1181,7 @@ def _rrf_fusion(keyword_hits, semantic_hits, structural_hits, limit: int) -> Lis
             methods.append("index_hybrid")
         scored.append(ScoredMemory(
             memory=entry["memory"],
-            score=round(entry["score"], 6),
+            score=round(entry["score"] * k, 6),
             reasons=entry["reasons"],
             retrieval_methods=methods,
         ))
@@ -1153,24 +1212,30 @@ def search_index_hybrid(
         project_id, query, index, limit=pool_limit, budget=budget, expand=False,
     )
     try:
-        sem = search_index_semantic_independent(
-            project_id, query, index, limit=pool_limit,
+        sem_catalog = search_index_semantic_independent(
+            project_id, query, index, limit=max(pool_limit, 256),
             provider=provider, memory_store=memory_store,
         )
+        sem = sem_catalog[:pool_limit]
     except EmbeddingUnavailable:
+        sem_catalog = []
         sem = []
     if not kw and not sem:
         return []
 
+    # Expansion parents are selected after lexical and semantic evidence has
+    # been fused. This prevents a raw cosine rank or high-degree symbol from
+    # consuming the bounded connected-evidence slots.
+    base = _rrf_fusion(kw, sem, [], limit=len(kw) + len(sem))
     indexed_at = getattr(index, "indexed_at", "") or ""
-    known = {hit.memory["id"] for hit in kw}
-    pool = list(kw)
-    for hit in sem:
-        if hit.memory["id"] not in known:
-            pool.append(hit)
-            known.add(hit.memory["id"])
-    before = set(known)
-    _expand_verified_callees(project_id, query, index, pool, indexed_at)
+    before = {hit.memory["id"] for hit in base}
+    pool = list(base)
+    semantic_scores = {
+        ((hit.memory.get("metadata") or {}).get("file_path"),
+         (hit.memory.get("metadata") or {}).get("symbol_name")): hit.score
+        for hit in sem_catalog
+    }
+    _expand_verified_callees(project_id, query, index, pool, indexed_at, semantic_scores)
     structural = [hit for hit in pool if hit.memory["id"] not in before]
     return _rrf_fusion(kw, sem, structural, limit)
 

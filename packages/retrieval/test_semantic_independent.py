@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import List
 
 import pytest
@@ -17,6 +18,7 @@ from packages.memory.memory_store import MemoryStore
 from packages.retrieval.embedding_store import EmbeddingStore
 from packages.retrieval.embeddings import EmbeddingUnavailable, FastEmbedProvider
 from packages.retrieval.index_retrieval import (
+    _operation_coverage,
     search_index_hybrid,
     search_index_keyword,
     search_index_semantic_independent,
@@ -55,6 +57,25 @@ class _OrthogonalProvider:
         return self.embed_texts([query])[0]
 
 
+class _ConnectedProvider:
+    """Only the source caller is semantically near the request."""
+
+    model_id = "mock-connected"
+
+    @property
+    def is_available(self) -> bool:
+        return True
+
+    def embed_texts(self, texts: List[str]) -> List[List[float]]:
+        return [
+            [1.0, 0.0] if "create_record" in text or text == "where does a ledger record go" else [0.0, 1.0]
+            for text in texts
+        ]
+
+    def embed_query(self, query: str) -> List[float]:
+        return self.embed_texts([query])[0]
+
+
 def _ledger_index(db_path: str):
     root = Path(tempfile.mkdtemp())
     ledger = root / "app" / "ledger"
@@ -82,6 +103,25 @@ def _symbols(hits):
         (hit.memory.get("metadata") or {}).get("symbol_name") or ""
         for hit in hits
     ]
+
+
+def _connected_index(db_path: str):
+    root = Path(tempfile.mkdtemp())
+    app = root / "app"
+    app.mkdir()
+    (app / "handler.py").write_text(
+        "from app.store import persist_row\n\n"
+        "def create_record(row):\n"
+        "    return persist_row(row)\n"
+    )
+    (app / "store.py").write_text(
+        "def persist_row(row):\n"
+        "    return row\n"
+    )
+    store = MemoryStore(db_path)
+    store.add_project("connected", "Connected", "", str(root))
+    index, _ = ProjectIndexStore(store).sync_project("connected", str(root))
+    return store, index, root
 
 
 def test_lexical_search_misses_the_unrelated_name():
@@ -149,6 +189,81 @@ def test_vectors_do_not_cross_projects():
         if root:
             import shutil
             shutil.rmtree(root, ignore_errors=True)
+
+
+def test_overloaded_symbols_keep_distinct_cached_embeddings(tmp_path):
+    class CountingProvider:
+        model_id = "counting-overloads"
+        is_available = True
+        document_calls = 0
+
+        def embed_query(self, _query):
+            return [1.0, 0.0]
+
+        def embed_texts(self, texts):
+            self.document_calls += len(texts)
+            return [[1.0, 0.0] for _ in texts]
+
+    symbols = [
+        SimpleNamespace(name="parse", kind="function", line=1, excerpt="parse text"),
+        SimpleNamespace(name="parse", kind="function", line=8, excerpt="parse bytes"),
+    ]
+    index = SimpleNamespace(
+        files=[SimpleNamespace(path="src/parser.py", symbols=symbols)],
+        indexed_at="stable",
+    )
+    store = MemoryStore(str(tmp_path / "overloads.db"))
+    store.add_project("overloads", "Overloads", "", str(tmp_path))
+    provider = CountingProvider()
+
+    def search():
+        return search_index_semantic_independent(
+            "overloads", "where is parsing implemented", index,
+            limit=5, provider=provider, memory_store=store,
+        )
+
+    assert len(search()) == 2
+    assert provider.document_calls == 2
+    assert len(EmbeddingStore(store).list_for_project("overloads", provider.model_id)) == 2
+    search()
+    assert provider.document_calls == 2
+
+    symbols[1].excerpt = "parse binary bytes"
+    search()
+    assert provider.document_calls == 3
+    assert len(EmbeddingStore(store).list_for_project("overloads", provider.model_id)) == 2
+
+
+def test_connected_callee_stays_with_a_semantic_parent_inside_the_pool():
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as handle:
+        db = handle.name
+    root = None
+    try:
+        store, index, root = _connected_index(db)
+        hits = search_index_hybrid(
+            "connected", "where does a ledger record go", index, limit=2,
+            provider=_ConnectedProvider(), memory_store=store,
+        )
+        assert _symbols(hits) == ["create_record", "persist_row"]
+        assert hits[0].score >= 0.15  # fused scores use the downstream relevance scale
+        callee = hits[1]
+        assert any(
+            reason == "verified call from app/handler.py:create_record"
+            for reason in callee.reasons
+        )
+    finally:
+        os.unlink(db)
+        if root:
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+
+
+def test_operation_coverage_distinguishes_requested_work():
+    assert _operation_coverage("where is a record created and saved", "insertRecord") == 1
+    assert _operation_coverage("where is a record created and saved", "writeRecord") == 1
+    assert _operation_coverage("where is input validated", "checkInput") == 1
+    assert _operation_coverage("where are errors handled", "rejectInput") == 1
+    assert _operation_coverage("where is a record created", "rejectInput") == 0
 
 
 def _local_model_ready() -> bool:

@@ -377,6 +377,43 @@ def _confidence_label(insufficient: bool, evidence_note: str) -> str:
     return "high"
 
 
+_EXPLICIT_CODE_IDENTIFIER = re.compile(
+    r"\b(?:[A-Za-z_]\w*\.[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*"
+    r"|[A-Za-z_]\w*_[A-Za-z_]\w*"
+    r"|[A-Za-z_]\w*[a-z][A-Z]\w*)\b"
+)
+
+
+def _delivered_identifier_note(query: str, files: List[Dict[str, Any]]) -> str:
+    """High confidence needs the named code identifiers in delivered source.
+
+    A related class, example, or comment does not establish the particular
+    method or tool named in a question. Missing support lowers confidence;
+    it does not discard otherwise useful context.
+    """
+    named = set(_EXPLICIT_CODE_IDENTIFIER.findall(query or ""))
+    if not named:
+        return ""
+    asks_for_tests = bool(re.search(r"\b(?:test(?:s|ed|ing)?|specs?)\b", query or "", re.I))
+    if asks_for_tests:
+        paths = [str(item.get("path") or "") for item in files]
+        for identifier in named:
+            if "." in identifier and not any(identifier in path for path in paths):
+                return "Low confidence — the named test target is absent from delivered test paths."
+    source = []
+    for file_item in files:
+        source.append(str(file_item.get("path") or ""))
+        source.append(str(file_item.get("symbol") or ""))
+        for line in str(file_item.get("snippet") or "").splitlines():
+            if not line.lstrip().startswith(("#", "//", "/*", "*", "--")):
+                source.append(line)
+    text = "\n".join(source)
+    for identifier in named:
+        if not re.search(rf"(?<![\w.]){re.escape(identifier)}(?![\w.])", text):
+            return "Low confidence — the delivered source does not show every named code identifier."
+    return ""
+
+
 _FLOW_LIMIT_NOTES = {
     "unresolved_continuation": (
         "Low confidence — the next implementation could not be resolved."
@@ -1215,7 +1252,9 @@ def assemble_agent_context(
         evidence_items: List[Dict[str, Any]] = []
 
         if not insufficient:
-            relevant_files = assembler._get_relevant_files(project_id, prompt, max_files)
+            relevant_files = assembler._get_relevant_files(
+                project_id, prompt, max_files, scored=scored,
+            )
 
             seen_symbol_keys: set = set()
             for sm in scored:
@@ -1350,6 +1389,9 @@ def assemble_agent_context(
                 evidence_note = _note_for_omitted_process_files(
                     evidence_note, omitted, insufficient,
                 )
+
+        if not insufficient and not evidence_note:
+            evidence_note = _delivered_identifier_note(prompt, relevant_files)
 
         summary = _build_summary(relevant_symbols, relevant_files, insufficient)
         context_text = _build_context_text(

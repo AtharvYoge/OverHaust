@@ -347,7 +347,7 @@ class ContextAssembler:
         return self._scored_to_knowledge(scored)
     
     def _get_relevant_files(self, project_id: str, task: str,
-                           limit: int) -> List[Dict[str, Any]]:
+                           limit: int, scored=None) -> List[Dict[str, Any]]:
         """Get files relevant to the task from unified index retrieval + disk snippets."""
         from services.ingestion.index_store import ProjectIndexStore
         from packages.retrieval.index_retrieval import read_indexed_snippet
@@ -357,9 +357,13 @@ class ContextAssembler:
         if not root_path:
             return []
 
-        scored = self._search_scored(
-            project_id, task, memory_store=self.memory_store, limit=max(limit * 2, 10)
-        )
+        if scored is None:
+            scored = self._search_scored(
+                project_id, task, memory_store=self.memory_store,
+                limit=max(limit * 2, 10),
+            )
+        else:
+            scored = scored[:max(limit * 2, 10)]
         file_hits = [
             sm for sm in scored
             if (sm.memory.get("metadata") or {}).get("record_type") in (

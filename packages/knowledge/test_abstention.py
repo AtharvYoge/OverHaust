@@ -51,6 +51,54 @@ def test_insufficient_when_empty():
     assert "Needs more information" in r["evidence_note"]
 
 
+def test_connected_semantic_operations_can_support_different_domain_vocabulary():
+    query = "where are transactions created and saved"
+    parent = _hit(1.6, ["index semantic similarity: 0.67 (writeDraft)"],
+                  path="app/workflow.py", symbol="writeDraft", trust=0.36)
+    callee = _hit(1.1, ["index semantic similarity: 0.62 (insertRow)",
+                        "verified call from app/workflow.py:writeDraft"],
+                  path="app/storage.py", symbol="insertRow", trust=0.26)
+    assert _label(assess_evidence([parent, callee], query)) == "low"
+    assert assess_evidence([parent], query)["insufficient_evidence"]
+    unconnected = _hit(1.1, ["index semantic similarity: 0.80 (insertRow)"],
+                       path="app/storage.py", symbol="insertRow", trust=0.26)
+    assert assess_evidence([parent, unconnected], query)["insufficient_evidence"]
+    misleading = _hit(1.1, ["comment: creates and saves transactions"],
+                      path="app/storage.py", symbol="insertRow", trust=0.26)
+    assert assess_evidence([parent, misleading], query)["insufficient_evidence"]
+
+
+def test_connected_evidence_does_not_establish_nonexistent_feature():
+    parent = _hit(1.6, ["index semantic similarity: 0.80 (writeDraft)"],
+                  path="app/workflow.py", symbol="writeDraft", trust=0.36)
+    callee = _hit(1.1, ["index semantic similarity: 0.80 (insertRow)",
+                        "verified call from app/workflow.py:writeDraft"],
+                  path="app/storage.py", symbol="insertRow", trust=0.26)
+    assert assess_evidence([parent, callee], "does this project implement warp travel")["insufficient_evidence"]
+
+
+def test_plausible_unrelated_semantic_hits_do_not_establish_a_workflow():
+    query = "where are transactions created and saved"
+    hits = [
+        _hit(1.7, ["index semantic similarity: 0.85 (writeDraft)"],
+             path="app/editor.py", symbol="writeDraft", trust=0.36),
+        _hit(1.6, ["index semantic similarity: 0.83 (insertRow)"],
+             path="app/storage.py", symbol="insertRow", trust=0.26),
+        _hit(1.5, ["index semantic similarity: 0.81 (createPreview)"],
+             path="app/preview.py", symbol="createPreview", trust=0.26),
+    ]
+    assert assess_evidence(hits, query)["insufficient_evidence"]
+
+
+def test_verified_call_without_semantic_parent_is_not_complementary_evidence():
+    query = "where are transactions created and saved"
+    parent = _hit(1.6, ["keyword 'saved'"],
+                  path="app/workflow.py", symbol="writeDraft", trust=0.36)
+    callee = _hit(1.1, ["verified call from app/workflow.py:writeDraft"],
+                  path="app/storage.py", symbol="insertRow", trust=0.26)
+    assert assess_evidence([parent, callee], query)["insufficient_evidence"]
+
+
 def test_below_threshold_stays_insufficient():
     r = assess_evidence(
         [_hit(0.1, ["keyword 'point'"], path="src/geometry/shapes.ts", symbol="Point", kind="class")],
