@@ -94,6 +94,24 @@ def test_unauthorized_requests_cannot_index_or_read_source(client, tmp_path):
     assert "SECRET_SOURCE_MARKER" not in read.text
 
 
+def test_browser_origin_allowlist_does_not_replace_authentication(client):
+    http, _ = client
+    allowed = "http://localhost:5173"
+    preflight = {"Access-Control-Request-Method": "GET",
+                 "Access-Control-Request-Headers": "authorization"}
+    local = http.options("/api/v1/connections", headers={**preflight, "Origin": allowed})
+    assert local.status_code == 200
+    assert local.headers["access-control-allow-origin"] == allowed
+    foreign = http.options("/api/v1/connections", headers={**preflight, "Origin": "https://other.invalid"})
+    assert foreign.status_code == 400
+    assert "access-control-allow-origin" not in foreign.headers
+    denied = http.get("/api/v1/connections", headers={"Origin": allowed})
+    assert denied.status_code == 401
+    permitted = http.get("/api/v1/connections", headers={**_auth(), "Origin": allowed})
+    assert permitted.status_code == 200
+    assert permitted.headers["cache-control"] == "no-store"
+
+
 def test_invalid_credential_is_rejected(client):
     raw, _store = client
     response = raw.get("/api/v1/meter", headers=_auth("not-the-token"))
