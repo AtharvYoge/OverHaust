@@ -127,9 +127,14 @@ class AgentContextResponse:
         payload["metrics"] = asdict(self.metrics)
         return payload
 
-    def to_mcp_payload(self) -> Dict[str, Any]:
+    def to_mcp_payload(self, *, detail="full", root_path=None, token_budget=None) -> Dict[str, Any]:
         """Stable MCP-facing payload (same as to_dict; documented contract)."""
-        return self.to_dict()
+        if detail == "full":
+            return self.to_dict()
+        if detail != "compact":
+            raise ValueError("detail must be full or compact")
+        from packages.context.compact_context import compact_context
+        return compact_context(self.to_dict(), root_path=root_path, token_budget=token_budget)
 
 
 def _clamp_budget(value: Optional[int], ceiling: int) -> int:

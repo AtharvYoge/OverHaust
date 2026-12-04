@@ -124,6 +124,10 @@ TOOL_DEFS = [
                 "root_path": _json_schema_string("Repository path used to resolve project_id"),
                 "prompt": _json_schema_string("The current task/question"),
                 "task": _json_schema_string("Alias of prompt"),
+                "detail": {"type": "string", "enum": ["full", "compact"], "default": "full",
+                           "description": "full preserves legacy fields; compact-v1 deduplicates source spans."},
+                "token_budget": {"type": "integer", "minimum": 1, "default": 6000,
+                                 "description": "Compact soft serialized token estimate budget; essential evidence is retained on overrun."},
                 "gold_files": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -190,10 +194,14 @@ TOOL_DEFS = [
 ]
 
 
-def _ok(payload: Any) -> types.CallToolResult:
-    return types.CallToolResult(
-        content=[types.TextContent(type="text", text=json.dumps(payload, indent=2, default=str))]
-    )
+def _ok(payload: Any, *, compact: bool = False) -> types.CallToolResult:
+    if compact:
+        from packages.context.compact_context import serialize_compact
+
+        body = serialize_compact(payload)
+    else:
+        body = json.dumps(payload, indent=2, default=str)
+    return types.CallToolResult(content=[types.TextContent(type="text", text=body)])
 
 
 def _err(message: str) -> types.CallToolResult:
@@ -370,11 +378,17 @@ class OverhaustMCPServer:
                 max_prompt_length=MCP_MAX_PROMPT_LENGTH,
                 gold_files=args.get("gold_files"),
             )
+            detail = args.get("detail", "full")
+            project = self.store.get_project(response.project_id) if detail == "compact" else None
+            payload = response.to_mcp_payload(
+                detail=detail, root_path=(project or {}).get("root_path"),
+                token_budget=args.get("token_budget"),
+            )
         except PaymentRequiredError as exc:
             return _ok(exc.payload)
-        except ValueError as e:
-            return _err(str(e))
-        return _ok(response.to_mcp_payload())
+        except ValueError as exc:
+            return _err(str(exc))
+        return _ok(payload, compact=detail == "compact")
 
     def _tool_overhaust_meter(self, args: Dict[str, Any]):
         from packages.meter.savings import meter_state

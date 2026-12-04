@@ -242,3 +242,25 @@ if __name__ == "__main__":
     test_unknown_tool_error()
     test_stdio_roundtrip()
     print("\n✓ All MCP server tests passed!")
+
+
+def test_relevant_context_compact_is_opt_in(tmp_path, monkeypatch):
+    from packages.context import agent_context
+
+    server, store = make_server(str(tmp_path / "test.db"))
+    store.add_project("project", "Project", "", str(tmp_path))
+    response = agent_context.AgentContextResponse(
+        project_id="project", prompt="Where is save defined?", confidence="low",
+        relevant_files=[{"path": "save.py", "snippet": "// lines 1-1 of save.py\ndef save(): pass"}],
+    )
+    monkeypatch.setattr(agent_context, "invoke_context_request", lambda *args, **kwargs: response)
+    args = {"project_id": "project", "prompt": response.prompt}
+    full = server._tool_get_relevant_context(args)
+    compact = server._tool_get_relevant_context(dict(args, detail="compact", token_budget=1))
+    assert full.content[0].text == json.dumps(response.to_dict(), indent=2)
+    result = payload(compact)
+    assert result["format"] == "compact-v1"
+    assert result["source_spans"][0]["text"] == "def save(): pass"
+    assert result["delivery"]["serialized_bytes"] == len(compact.content[0].text.encode())
+    assert result["delivery"]["budget_exceeded"]
+    assert server._tool_get_relevant_context(dict(args, detail="unknown")).is_error
