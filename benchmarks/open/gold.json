@@ -1,0 +1,2185 @@
+[
+  {
+    "id": "NEXTRA-001",
+    "repo": "shuding/nextra",
+    "question": "Where does a Next.js config opt into Nextra?",
+    "intent": "application_entry",
+    "primary_files": [
+      "packages/nextra/src/server/index.ts"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "nextra",
+      "withNextra"
+    ],
+    "expected_answer": "packages/nextra/src/server/index.ts defines nextra(), which returns withNextra so the caller can wrap a Next.js config.",
+    "rationale": "The package entry exported by nextra is this function. It is the documented setup point for next.config.",
+    "evidence": [
+      {
+        "file": "packages/nextra/src/server/index.ts",
+        "lines": [
+          75,
+          75
+        ],
+        "snippet": "const nextra = (nextraConfig: NextraConfig) => {"
+      },
+      {
+        "file": "packages/nextra/src/server/index.ts",
+        "lines": [
+          101,
+          101
+        ],
+        "snippet": "return function withNextra(nextConfig: NextConfig = {}): NextConfig {"
+      },
+      {
+        "file": "packages/nextra/src/server/index.ts",
+        "lines": [
+          258,
+          258
+        ],
+        "snippet": "export default nextra"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "NEXTRA-002",
+    "repo": "shuding/nextra",
+    "question": "What does nextra() do with its config object before it returns the Next.js wrapper?",
+    "intent": "entry_effect",
+    "primary_files": [
+      "packages/nextra/src/server/index.ts"
+    ],
+    "supporting_files": [
+      "packages/nextra/src/server/schemas.ts"
+    ],
+    "relevant_symbols": [
+      "nextra",
+      "NextraConfigSchema"
+    ],
+    "expected_answer": "It validates the object with NextraConfigSchema and, on success, builds loaders whose loader path is loader.cjs.",
+    "rationale": "The parse happens before withNextra is created, and the loader object uses LOADER_PATH.",
+    "evidence": [
+      {
+        "file": "packages/nextra/src/server/index.ts",
+        "lines": [
+          77,
+          77
+        ],
+        "snippet": "NextraConfigSchema.safeParse(nextraConfig)"
+      },
+      {
+        "file": "packages/nextra/src/server/index.ts",
+        "lines": [
+          22,
+          22
+        ],
+        "snippet": "const LOADER_PATH = path.join(FILENAME, '..', '..', '..', 'loader.cjs')"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "NEXTRA-003",
+    "repo": "shuding/nextra",
+    "question": "Where is NextraConfigSchema defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "packages/nextra/src/server/schemas.ts"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "NextraConfigSchema"
+    ],
+    "expected_answer": "NextraConfigSchema is a zod strict object in packages/nextra/src/server/schemas.ts.",
+    "rationale": "The export is the schema nextra() parses.",
+    "evidence": [
+      {
+        "file": "packages/nextra/src/server/schemas.ts",
+        "lines": [
+          55,
+          55
+        ],
+        "snippet": "export const NextraConfigSchema = z.strictObject({"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "NEXTRA-004",
+    "repo": "shuding/nextra",
+    "question": "Where is compileMdx defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "packages/nextra/src/server/compile.ts"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "compileMdx"
+    ],
+    "expected_answer": "compileMdx is an exported async function in packages/nextra/src/server/compile.ts that compiles a raw MDX string.",
+    "rationale": "The function signature is the compiler entry used by the loader.",
+    "evidence": [
+      {
+        "file": "packages/nextra/src/server/compile.ts",
+        "lines": [
+          79,
+          79
+        ],
+        "snippet": "export async function compileMdx("
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "NEXTRA-005",
+    "repo": "shuding/nextra",
+    "question": "How does a Markdown page become JavaScript after Nextra is enabled?",
+    "intent": "execution_flow",
+    "primary_files": [
+      "packages/nextra/loader.cjs",
+      "packages/nextra/src/server/loader.ts",
+      "packages/nextra/src/server/compile.ts"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "loader",
+      "compileMdx"
+    ],
+    "expected_answer": "loader.cjs imports the ESM loader, and that loader calls compileMdx on the page source.",
+    "rationale": "The wrapper and the compiler live in different files, so the path is incomplete from either file alone.",
+    "evidence": [
+      {
+        "file": "packages/nextra/loader.cjs",
+        "lines": [
+          18,
+          18
+        ],
+        "snippet": "const { loader } = await import('./dist/server/loader.js')"
+      },
+      {
+        "file": "packages/nextra/src/server/loader.ts",
+        "lines": [
+          65,
+          65
+        ],
+        "snippet": "export async function loader("
+      },
+      {
+        "file": "packages/nextra/src/server/loader.ts",
+        "lines": [
+          139,
+          139
+        ],
+        "snippet": "return compileMdx(source, {"
+      },
+      {
+        "file": "packages/nextra/src/server/compile.ts",
+        "lines": [
+          79,
+          79
+        ],
+        "snippet": "export async function compileMdx("
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "NEXTRA-006",
+    "repo": "shuding/nextra",
+    "question": "Which options does the Nextra config schema accept for copy buttons, search, and static images?",
+    "intent": "data_schema",
+    "primary_files": [
+      "packages/nextra/src/server/schemas.ts"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "NextraConfigSchema",
+      "defaultShowCopyCode",
+      "staticImage"
+    ],
+    "expected_answer": "NextraConfigSchema includes defaultShowCopyCode, search, and staticImage.",
+    "rationale": "Those three fields are declared on the same zod object.",
+    "evidence": [
+      {
+        "file": "packages/nextra/src/server/schemas.ts",
+        "lines": [
+          56,
+          56
+        ],
+        "snippet": "defaultShowCopyCode: z"
+      },
+      {
+        "file": "packages/nextra/src/server/schemas.ts",
+        "lines": [
+          65,
+          65
+        ],
+        "snippet": "search: z"
+      },
+      {
+        "file": "packages/nextra/src/server/schemas.ts",
+        "lines": [
+          81,
+          81
+        ],
+        "snippet": "staticImage: z"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "NEXTRA-007",
+    "repo": "shuding/nextra",
+    "question": "Does Nextra include a Kubernetes operator that reconciles cluster resources?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Nextra tree is a Next.js and MDX site generator and has no Kubernetes operator.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "NEXTRA-008",
+    "repo": "shuding/nextra",
+    "question": "Does Nextra include a built-in SMTP mail transfer agent?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Nextra tree does not implement an SMTP server or mail transfer agent.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "TEXTUAL-001",
+    "repo": "Textualize/textual",
+    "question": "Where does python -m textual start?",
+    "intent": "application_entry",
+    "primary_files": [
+      "src/textual/__main__.py"
+    ],
+    "supporting_files": [
+      "src/textual/demo/demo_app.py"
+    ],
+    "relevant_symbols": [
+      "DemoApp"
+    ],
+    "expected_answer": "src/textual/__main__.py constructs DemoApp and calls app.run().",
+    "rationale": "The module guard is the process entry for the textual package.",
+    "evidence": [
+      {
+        "file": "src/textual/__main__.py",
+        "lines": [
+          4,
+          4
+        ],
+        "snippet": "from textual.demo.demo_app import DemoApp"
+      },
+      {
+        "file": "src/textual/__main__.py",
+        "lines": [
+          7,
+          7
+        ],
+        "snippet": "app = DemoApp()"
+      },
+      {
+        "file": "src/textual/__main__.py",
+        "lines": [
+          8,
+          8
+        ],
+        "snippet": "app.run()"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "TEXTUAL-002",
+    "repo": "Textualize/textual",
+    "question": "What does App.run do when an application starts?",
+    "intent": "entry_effect",
+    "primary_files": [
+      "src/textual/app.py"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "App.run"
+    ],
+    "expected_answer": "App.run is the method that runs the app, including headless and inline modes, and returns the app's return value.",
+    "rationale": "The method and its docstring are on the App class.",
+    "evidence": [
+      {
+        "file": "src/textual/app.py",
+        "lines": [
+          2334,
+          2334
+        ],
+        "snippet": "async def run_app() -> ReturnType | None:"
+      },
+      {
+        "file": "src/textual/app.py",
+        "lines": [
+          2362,
+          2362
+        ],
+        "snippet": "return loop.run_until_complete(run_app())"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "TEXTUAL-003",
+    "repo": "Textualize/textual",
+    "question": "Where is the App class defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "src/textual/app.py"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "App"
+    ],
+    "expected_answer": "App is the base class for Textual applications in src/textual/app.py. It subclasses DOMNode.",
+    "rationale": "The class statement and docstring identify the type.",
+    "evidence": [
+      {
+        "file": "src/textual/app.py",
+        "lines": [
+          296,
+          296
+        ],
+        "snippet": "class App(Generic[ReturnType], DOMNode):"
+      },
+      {
+        "file": "src/textual/app.py",
+        "lines": [
+          297,
+          297
+        ],
+        "snippet": "The base class for Textual Applications."
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "TEXTUAL-004",
+    "repo": "Textualize/textual",
+    "question": "Where is the Widget class defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "src/textual/widget.py"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Widget"
+    ],
+    "expected_answer": "Widget is the base class for Textual widgets in src/textual/widget.py. It subclasses DOMNode.",
+    "rationale": "The class statement and docstring identify the type.",
+    "evidence": [
+      {
+        "file": "src/textual/widget.py",
+        "lines": [
+          283,
+          283
+        ],
+        "snippet": "class Widget(DOMNode):"
+      },
+      {
+        "file": "src/textual/widget.py",
+        "lines": [
+          285,
+          285
+        ],
+        "snippet": "A Widget is the base class for Textual widgets."
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "TEXTUAL-005",
+    "repo": "Textualize/textual",
+    "question": "How does a message posted on a widget get processed?",
+    "intent": "execution_flow",
+    "primary_files": [
+      "src/textual/message_pump.py"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "post_message",
+      "_process_messages",
+      "MessagePump"
+    ],
+    "expected_answer": "MessagePump.post_message queues the message. MessagePump._process_messages then runs _process_messages_loop.",
+    "rationale": "Queueing and the loop are different methods, and the loop call is required to explain processing.",
+    "evidence": [
+      {
+        "file": "src/textual/message_pump.py",
+        "lines": [
+          115,
+          115
+        ],
+        "snippet": "class MessagePump(metaclass=_MessagePumpMeta):"
+      },
+      {
+        "file": "src/textual/message_pump.py",
+        "lines": [
+          860,
+          860
+        ],
+        "snippet": "def post_message(self, message: Message) -> bool:"
+      },
+      {
+        "file": "src/textual/message_pump.py",
+        "lines": [
+          562,
+          562
+        ],
+        "snippet": "async def _process_messages(self) -> None:"
+      },
+      {
+        "file": "src/textual/message_pump.py",
+        "lines": [
+          571,
+          571
+        ],
+        "snippet": "await self._process_messages_loop()"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "TEXTUAL-006",
+    "repo": "Textualize/textual",
+    "question": "How is a Textual application structured?",
+    "intent": "architecture_overview",
+    "primary_files": [
+      "src/textual/app.py",
+      "src/textual/widget.py",
+      "src/textual/message_pump.py"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "App",
+      "Widget",
+      "MessagePump"
+    ],
+    "expected_answer": "App is the application base class, Widget is the base class for UI components, and MessagePump owns the message queue.",
+    "rationale": "Each role is declared in a different module.",
+    "evidence": [
+      {
+        "file": "src/textual/app.py",
+        "lines": [
+          297,
+          297
+        ],
+        "snippet": "The base class for Textual Applications."
+      },
+      {
+        "file": "src/textual/widget.py",
+        "lines": [
+          285,
+          285
+        ],
+        "snippet": "A Widget is the base class for Textual widgets."
+      },
+      {
+        "file": "src/textual/message_pump.py",
+        "lines": [
+          115,
+          115
+        ],
+        "snippet": "class MessagePump(metaclass=_MessagePumpMeta):"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "TEXTUAL-007",
+    "repo": "Textualize/textual",
+    "question": "Does Textual include a Vulkan GPU renderer?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Textual tree is a terminal UI library and has no Vulkan renderer.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "TEXTUAL-008",
+    "repo": "Textualize/textual",
+    "question": "Does Textual include a SQL database engine?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Textual tree does not implement a SQL database engine.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "POCKETBASE-001",
+    "repo": "pocketbase/pocketbase",
+    "question": "Where does a PocketBase process register its default commands and start executing them?",
+    "intent": "application_entry",
+    "primary_files": [
+      "pocketbase.go"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "PocketBase.Start",
+      "New"
+    ],
+    "expected_answer": "PocketBase.Start in pocketbase.go registers the superuser and serve commands, then calls Execute.",
+    "rationale": "Start is the launcher method described as registering the default system commands.",
+    "evidence": [
+      {
+        "file": "pocketbase.go",
+        "lines": [
+          73,
+          73
+        ],
+        "snippet": "func New() *PocketBase {"
+      },
+      {
+        "file": "pocketbase.go",
+        "lines": [
+          167,
+          167
+        ],
+        "snippet": "func (pb *PocketBase) Start() error {"
+      },
+      {
+        "file": "pocketbase.go",
+        "lines": [
+          170,
+          170
+        ],
+        "snippet": "pb.RootCmd.AddCommand(cmd.NewServeCommand(pb, !pb.hideStartBanner))"
+      },
+      {
+        "file": "pocketbase.go",
+        "lines": [
+          172,
+          172
+        ],
+        "snippet": "return pb.Execute()"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POCKETBASE-002",
+    "repo": "pocketbase/pocketbase",
+    "question": "What does the serve command do after PocketBase.Start registers it?",
+    "intent": "entry_effect",
+    "primary_files": [
+      "cmd/serve.go"
+    ],
+    "supporting_files": [
+      "pocketbase.go"
+    ],
+    "relevant_symbols": [
+      "NewServeCommand",
+      "Serve"
+    ],
+    "expected_answer": "NewServeCommand's RunE calls apis.Serve with the HTTP and HTTPS addresses.",
+    "rationale": "Registration and the command body are in different files.",
+    "evidence": [
+      {
+        "file": "cmd/serve.go",
+        "lines": [
+          14,
+          14
+        ],
+        "snippet": "func NewServeCommand(app core.App, showStartBanner bool) *cobra.Command {"
+      },
+      {
+        "file": "cmd/serve.go",
+        "lines": [
+          39,
+          39
+        ],
+        "snippet": "err := apis.Serve(app, apis.ServeConfig{"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POCKETBASE-003",
+    "repo": "pocketbase/pocketbase",
+    "question": "Where is the Collection type defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "core/collection_model.go"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Collection"
+    ],
+    "expected_answer": "Collection is defined in core/collection_model.go and embeds baseCollection plus auth and view options.",
+    "rationale": "The type declaration is the model for a set of records.",
+    "evidence": [
+      {
+        "file": "core/collection_model.go",
+        "lines": [
+          382,
+          382
+        ],
+        "snippet": "type Collection struct {"
+      },
+      {
+        "file": "core/collection_model.go",
+        "lines": [
+          381,
+          381
+        ],
+        "snippet": "Collection defines the table, fields and various options related to a set of records."
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POCKETBASE-004",
+    "repo": "pocketbase/pocketbase",
+    "question": "Where is the Record type defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "core/record_model.go"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Record"
+    ],
+    "expected_answer": "Record is defined in core/record_model.go and stores collection data in a store.Store map.",
+    "rationale": "The struct is the per-row model.",
+    "evidence": [
+      {
+        "file": "core/record_model.go",
+        "lines": [
+          41,
+          41
+        ],
+        "snippet": "type Record struct {"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POCKETBASE-005",
+    "repo": "pocketbase/pocketbase",
+    "question": "How does the serve command reach a running HTTP router?",
+    "intent": "execution_flow",
+    "primary_files": [
+      "cmd/serve.go",
+      "apis/serve.go"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "NewServeCommand",
+      "Serve",
+      "NewRouter"
+    ],
+    "expected_answer": "NewServeCommand calls apis.Serve. Serve runs migrations, then NewRouter, before the server listens.",
+    "rationale": "The command and the server function are in different packages.",
+    "evidence": [
+      {
+        "file": "cmd/serve.go",
+        "lines": [
+          39,
+          39
+        ],
+        "snippet": "err := apis.Serve(app, apis.ServeConfig{"
+      },
+      {
+        "file": "apis/serve.go",
+        "lines": [
+          61,
+          61
+        ],
+        "snippet": "func Serve(app core.App, config ServeConfig) error {"
+      },
+      {
+        "file": "apis/serve.go",
+        "lines": [
+          67,
+          67
+        ],
+        "snippet": "err := app.RunAllMigrations()"
+      },
+      {
+        "file": "apis/serve.go",
+        "lines": [
+          72,
+          72
+        ],
+        "snippet": "pbRouter, err := NewRouter(app)"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POCKETBASE-006",
+    "repo": "pocketbase/pocketbase",
+    "question": "What data model does PocketBase use for tables and rows?",
+    "intent": "data_schema",
+    "primary_files": [
+      "core/collection_model.go",
+      "core/record_model.go"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Collection",
+      "Record"
+    ],
+    "expected_answer": "A Collection describes a table and its fields. A Record holds one row's data, keyed by the collection.",
+    "rationale": "The two structs are the schema. Neither file alone names both roles.",
+    "evidence": [
+      {
+        "file": "core/collection_model.go",
+        "lines": [
+          382,
+          382
+        ],
+        "snippet": "type Collection struct {"
+      },
+      {
+        "file": "core/record_model.go",
+        "lines": [
+          41,
+          41
+        ],
+        "snippet": "type Record struct {"
+      },
+      {
+        "file": "core/record_model.go",
+        "lines": [
+          45,
+          45
+        ],
+        "snippet": "data             *store.Store[string, any]"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POCKETBASE-007",
+    "repo": "pocketbase/pocketbase",
+    "question": "Does PocketBase include a CUDA kernel compiler?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned PocketBase tree is a Go backend and has no CUDA kernel compiler.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "POCKETBASE-008",
+    "repo": "pocketbase/pocketbase",
+    "question": "Does PocketBase include a Fortran compiler?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned PocketBase tree does not implement a Fortran compiler.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "CLAP-001",
+    "repo": "clap-rs/clap",
+    "question": "Where does Clap start reading the process arguments?",
+    "intent": "application_entry",
+    "primary_files": [
+      "clap_builder/src/builder/command.rs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Command::try_get_matches"
+    ],
+    "expected_answer": "Command::try_get_matches calls try_get_matches_from with env::args_os().",
+    "rationale": "That method is the public start of parsing for the current process.",
+    "evidence": [
+      {
+        "file": "clap_builder/src/builder/command.rs",
+        "lines": [
+          726,
+          726
+        ],
+        "snippet": "pub fn try_get_matches(self) -> ClapResult<ArgMatches> {"
+      },
+      {
+        "file": "clap_builder/src/builder/command.rs",
+        "lines": [
+          728,
+          728
+        ],
+        "snippet": "self.try_get_matches_from(env::args_os())"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "CLAP-002",
+    "repo": "clap-rs/clap",
+    "question": "What does try_get_matches_from_mut do with the argument iterator?",
+    "intent": "entry_effect",
+    "primary_files": [
+      "clap_builder/src/builder/command.rs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "try_get_matches_from_mut",
+      "_do_parse"
+    ],
+    "expected_answer": "It wraps the iterator in clap_lex::RawArgs and later hands that cursor to _do_parse.",
+    "rationale": "The raw-args construction is the first effect of parsing a caller-supplied iterator.",
+    "evidence": [
+      {
+        "file": "clap_builder/src/builder/command.rs",
+        "lines": [
+          861,
+          861
+        ],
+        "snippet": "pub fn try_get_matches_from_mut<I, T>(&mut self, itr: I) -> ClapResult<ArgMatches>"
+      },
+      {
+        "file": "clap_builder/src/builder/command.rs",
+        "lines": [
+          866,
+          866
+        ],
+        "snippet": "let mut raw_args = clap_lex::RawArgs::new(itr);"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "CLAP-003",
+    "repo": "clap-rs/clap",
+    "question": "Where is the Command struct defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "clap_builder/src/builder/command.rs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Command"
+    ],
+    "expected_answer": "Command is a public struct in clap_builder/src/builder/command.rs.",
+    "rationale": "The struct holds the command name, flags, and about text used by the parser.",
+    "evidence": [
+      {
+        "file": "clap_builder/src/builder/command.rs",
+        "lines": [
+          74,
+          74
+        ],
+        "snippet": "pub struct Command {"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "CLAP-004",
+    "repo": "clap-rs/clap",
+    "question": "Where is the Parser derive macro defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "clap_derive/src/lib.rs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "parser",
+      "Parser"
+    ],
+    "expected_answer": "The Parser derive is the proc-macro function parser in clap_derive/src/lib.rs.",
+    "rationale": "The attribute documents that it generates the Parser implementation.",
+    "evidence": [
+      {
+        "file": "clap_derive/src/lib.rs",
+        "lines": [
+          54,
+          54
+        ],
+        "snippet": "#[proc_macro_derive(Parser, attributes(clap, structopt, command, arg, group))]"
+      },
+      {
+        "file": "clap_derive/src/lib.rs",
+        "lines": [
+          55,
+          55
+        ],
+        "snippet": "pub fn parser(input: TokenStream) -> TokenStream {"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "CLAP-005",
+    "repo": "clap-rs/clap",
+    "question": "How does Command::try_get_matches reach the argument-parsing loop?",
+    "intent": "execution_flow",
+    "primary_files": [
+      "clap_builder/src/builder/command.rs",
+      "clap_builder/src/parser/parser.rs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "try_get_matches",
+      "_do_parse",
+      "Parser::parse"
+    ],
+    "expected_answer": "try_get_matches calls try_get_matches_from. _do_parse builds Parser::new and calls get_matches_with, which calls Parser::parse.",
+    "rationale": "The Command methods and the Parser loop are in different modules.",
+    "evidence": [
+      {
+        "file": "clap_builder/src/builder/command.rs",
+        "lines": [
+          728,
+          728
+        ],
+        "snippet": "self.try_get_matches_from(env::args_os())"
+      },
+      {
+        "file": "clap_builder/src/builder/command.rs",
+        "lines": [
+          4364,
+          4364
+        ],
+        "snippet": "let mut parser = Parser::new(self);"
+      },
+      {
+        "file": "clap_builder/src/builder/command.rs",
+        "lines": [
+          4365,
+          4365
+        ],
+        "snippet": "parser.get_matches_with(&mut matcher, raw_args, args_cursor)"
+      },
+      {
+        "file": "clap_builder/src/parser/parser.rs",
+        "lines": [
+          49,
+          49
+        ],
+        "snippet": "pub(crate) fn get_matches_with("
+      },
+      {
+        "file": "clap_builder/src/parser/parser.rs",
+        "lines": [
+          58,
+          58
+        ],
+        "snippet": ".parse(matcher, raw_args, args_cursor)"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "CLAP-006",
+    "repo": "clap-rs/clap",
+    "question": "How is the public clap crate assembled from its crates?",
+    "intent": "architecture_overview",
+    "primary_files": [
+      "src/lib.rs"
+    ],
+    "supporting_files": [
+      "clap_builder/src/builder/command.rs",
+      "clap_derive/src/lib.rs"
+    ],
+    "relevant_symbols": [
+      "Parser",
+      "Command"
+    ],
+    "expected_answer": "src/lib.rs re-exports clap_builder. With the derive feature it also re-exports Args, Parser, Subcommand, and ValueEnum from clap_derive.",
+    "rationale": "The re-exports are the public surface that ties the builder and the derive crate together.",
+    "evidence": [
+      {
+        "file": "src/lib.rs",
+        "lines": [
+          90,
+          90
+        ],
+        "snippet": "pub use clap_builder::*;"
+      },
+      {
+        "file": "src/lib.rs",
+        "lines": [
+          93,
+          93
+        ],
+        "snippet": "pub use clap_derive::{self, Args, Parser, Subcommand, ValueEnum};"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "CLAP-007",
+    "repo": "clap-rs/clap",
+    "question": "Does Clap include a built-in HTTP server?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Clap tree is a command-line parser and has no HTTP server.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "CLAP-008",
+    "repo": "clap-rs/clap",
+    "question": "Does Clap include a Vulkan GPU runtime?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Clap tree does not implement a Vulkan runtime.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "DROPWIZARD-001",
+    "repo": "dropwizard/dropwizard",
+    "question": "Where does a Dropwizard application start from its main method?",
+    "intent": "application_entry",
+    "primary_files": [
+      "dropwizard-core/src/main/java/io/dropwizard/core/Application.java"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Application.run"
+    ],
+    "expected_answer": "Application.run(String...) builds a Bootstrap, calls initialize, and then Cli.run. The class comment says to call this from main.",
+    "rationale": "That overload is the documented process entry.",
+    "evidence": [
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Application.java",
+        "lines": [
+          85,
+          85
+        ],
+        "snippet": "public void run(String... arguments) throws Exception {"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Application.java",
+        "lines": [
+          86,
+          86
+        ],
+        "snippet": "final Bootstrap<T> bootstrap = new Bootstrap<>(this);"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Application.java",
+        "lines": [
+          94,
+          94
+        ],
+        "snippet": "cli.run(arguments).ifPresent(this::onFatalError);"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "DROPWIZARD-002",
+    "repo": "dropwizard/dropwizard",
+    "question": "Which commands does Application.run register before the CLI starts?",
+    "intent": "entry_effect",
+    "primary_files": [
+      "dropwizard-core/src/main/java/io/dropwizard/core/Application.java"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "addDefaultCommands",
+      "ServerCommand",
+      "CheckCommand"
+    ],
+    "expected_answer": "addDefaultCommands adds ServerCommand and CheckCommand to the bootstrap.",
+    "rationale": "run calls addDefaultCommands before initialize and Cli.run.",
+    "evidence": [
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Application.java",
+        "lines": [
+          102,
+          102
+        ],
+        "snippet": "protected void addDefaultCommands(Bootstrap<T> bootstrap) {"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Application.java",
+        "lines": [
+          103,
+          103
+        ],
+        "snippet": "bootstrap.addCommand(new ServerCommand<>(this));"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Application.java",
+        "lines": [
+          104,
+          104
+        ],
+        "snippet": "bootstrap.addCommand(new CheckCommand<>(this));"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "DROPWIZARD-003",
+    "repo": "dropwizard/dropwizard",
+    "question": "Where is the Configuration class defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "dropwizard-core/src/main/java/io/dropwizard/core/Configuration.java"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Configuration"
+    ],
+    "expected_answer": "Configuration is the YAML-backed application config in dropwizard-core. It holds server, logging, metrics, and admin factories.",
+    "rationale": "The class is the object passed into Application.run.",
+    "evidence": [
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Configuration.java",
+        "lines": [
+          65,
+          65
+        ],
+        "snippet": "public class Configuration {"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "DROPWIZARD-004",
+    "repo": "dropwizard/dropwizard",
+    "question": "Where is the Environment class defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "dropwizard-core/src/main/java/io/dropwizard/core/setup/Environment.java"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Environment"
+    ],
+    "expected_answer": "Environment is the application environment in io.dropwizard.core.setup. It owns the Jersey environment, servlet context, and lifecycle.",
+    "rationale": "The class comment names it as a Dropwizard application's environment.",
+    "evidence": [
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/setup/Environment.java",
+        "lines": [
+          35,
+          35
+        ],
+        "snippet": "public class Environment {"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/setup/Environment.java",
+        "lines": [
+          33,
+          33
+        ],
+        "snippet": "A Dropwizard application's environment."
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "DROPWIZARD-005",
+    "repo": "dropwizard/dropwizard",
+    "question": "How does the server command start the HTTP server?",
+    "intent": "execution_flow",
+    "primary_files": [
+      "dropwizard-core/src/main/java/io/dropwizard/core/Application.java",
+      "dropwizard-core/src/main/java/io/dropwizard/core/cli/ServerCommand.java"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Application.run",
+      "ServerCommand.run"
+    ],
+    "expected_answer": "Application.run registers ServerCommand. ServerCommand.run asks the configuration server factory to build a Jetty Server and then calls server.start().",
+    "rationale": "Registration and the Jetty start are in different classes.",
+    "evidence": [
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Application.java",
+        "lines": [
+          103,
+          103
+        ],
+        "snippet": "bootstrap.addCommand(new ServerCommand<>(this));"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/cli/ServerCommand.java",
+        "lines": [
+          47,
+          47
+        ],
+        "snippet": "protected void run(Environment environment, Namespace namespace, T configuration) throws Exception {"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/cli/ServerCommand.java",
+        "lines": [
+          48,
+          48
+        ],
+        "snippet": "final Server server = configuration.getServerFactory().build(environment);"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/cli/ServerCommand.java",
+        "lines": [
+          52,
+          52
+        ],
+        "snippet": "server.start();"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "DROPWIZARD-006",
+    "repo": "dropwizard/dropwizard",
+    "question": "What sections does the base Dropwizard Configuration object contain?",
+    "intent": "data_schema",
+    "primary_files": [
+      "dropwizard-core/src/main/java/io/dropwizard/core/Configuration.java"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Configuration",
+      "ServerFactory",
+      "MetricsFactory",
+      "AdminFactory"
+    ],
+    "expected_answer": "Configuration holds a ServerFactory, an optional LoggingFactory, a MetricsFactory, an AdminFactory, and an optional HealthFactory.",
+    "rationale": "Those fields are the YAML sections of the base configuration class.",
+    "evidence": [
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Configuration.java",
+        "lines": [
+          68,
+          68
+        ],
+        "snippet": "private ServerFactory server = new DefaultServerFactory();"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Configuration.java",
+        "lines": [
+          72,
+          72
+        ],
+        "snippet": "private LoggingFactory logging;"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Configuration.java",
+        "lines": [
+          76,
+          76
+        ],
+        "snippet": "private MetricsFactory metrics = new MetricsFactory();"
+      },
+      {
+        "file": "dropwizard-core/src/main/java/io/dropwizard/core/Configuration.java",
+        "lines": [
+          80,
+          80
+        ],
+        "snippet": "private AdminFactory admin = new AdminFactory();"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "DROPWIZARD-007",
+    "repo": "dropwizard/dropwizard",
+    "question": "Does Dropwizard include a Solidity smart-contract compiler?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Dropwizard tree is a Java web framework and has no Solidity compiler.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "DROPWIZARD-008",
+    "repo": "dropwizard/dropwizard",
+    "question": "Does Dropwizard include a Vulkan renderer?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Dropwizard tree does not implement a Vulkan renderer.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "POLLY-001",
+    "repo": "App-vNext/Polly",
+    "question": "Where do you build a Polly resilience pipeline?",
+    "intent": "application_entry",
+    "primary_files": [
+      "src/Polly.Core/ResiliencePipelineBuilder.cs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "ResiliencePipelineBuilder.Build"
+    ],
+    "expected_answer": "ResiliencePipelineBuilder.Build creates a ResiliencePipeline from the strategies added to the builder.",
+    "rationale": "Build is the method that turns the builder into the executable pipeline.",
+    "evidence": [
+      {
+        "file": "src/Polly.Core/ResiliencePipelineBuilder.cs",
+        "lines": [
+          20,
+          20
+        ],
+        "snippet": "public ResiliencePipeline Build() => new(BuildPipelineComponent(), DisposeBehavior.Allow, ContextPool);"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POLLY-002",
+    "repo": "App-vNext/Polly",
+    "question": "What does AddRetry do to a ResiliencePipelineBuilder?",
+    "intent": "entry_effect",
+    "primary_files": [
+      "src/Polly.Core/Retry/RetryResiliencePipelineBuilderExtensions.cs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "AddRetry",
+      "RetryResilienceStrategy"
+    ],
+    "expected_answer": "AddRetry adds a RetryResilienceStrategy constructed from the RetryStrategyOptions.",
+    "rationale": "The extension method is the public way a retry strategy enters the builder.",
+    "evidence": [
+      {
+        "file": "src/Polly.Core/Retry/RetryResiliencePipelineBuilderExtensions.cs",
+        "lines": [
+          25,
+          25
+        ],
+        "snippet": "public static ResiliencePipelineBuilder AddRetry(this ResiliencePipelineBuilder builder, RetryStrategyOptions options)"
+      },
+      {
+        "file": "src/Polly.Core/Retry/RetryResiliencePipelineBuilderExtensions.cs",
+        "lines": [
+          31,
+          31
+        ],
+        "snippet": "context => new RetryResilienceStrategy<object>(options, context.TimeProvider, context.Telemetry),"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POLLY-003",
+    "repo": "App-vNext/Polly",
+    "question": "Where is RetryStrategyOptions defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "src/Polly.Core/Retry/RetryStrategyOptions.cs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "RetryStrategyOptions"
+    ],
+    "expected_answer": "RetryStrategyOptions is a class in src/Polly.Core/Retry/RetryStrategyOptions.cs. It subclasses RetryStrategyOptions<object>.",
+    "rationale": "The class is the non-generic options object passed to AddRetry.",
+    "evidence": [
+      {
+        "file": "src/Polly.Core/Retry/RetryStrategyOptions.cs",
+        "lines": [
+          4,
+          4
+        ],
+        "snippet": "public class RetryStrategyOptions : RetryStrategyOptions<object>"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POLLY-004",
+    "repo": "App-vNext/Polly",
+    "question": "Where is CircuitBreakerStrategyOptions<TResult> defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "src/Polly.Core/CircuitBreaker/CircuitBreakerStrategyOptions.TResult.cs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "CircuitBreakerStrategyOptions"
+    ],
+    "expected_answer": "CircuitBreakerStrategyOptions<TResult> is the options class for the circuit-breaker strategy in Polly.CircuitBreaker.",
+    "rationale": "The class comment and declaration name the strategy.",
+    "evidence": [
+      {
+        "file": "src/Polly.Core/CircuitBreaker/CircuitBreakerStrategyOptions.TResult.cs",
+        "lines": [
+          25,
+          25
+        ],
+        "snippet": "public class CircuitBreakerStrategyOptions<TResult> : ResilienceStrategyOptions"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POLLY-005",
+    "repo": "App-vNext/Polly",
+    "question": "How does a retry strategy become part of an executable pipeline?",
+    "intent": "execution_flow",
+    "primary_files": [
+      "src/Polly.Core/Retry/RetryResiliencePipelineBuilderExtensions.cs",
+      "src/Polly.Core/ResiliencePipelineBuilder.cs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "AddRetry",
+      "ResiliencePipelineBuilder.Build"
+    ],
+    "expected_answer": "AddRetry registers a RetryResilienceStrategy on the builder. ResiliencePipelineBuilder.Build then creates the ResiliencePipeline.",
+    "rationale": "The extension and Build live in different files, and both are required.",
+    "evidence": [
+      {
+        "file": "src/Polly.Core/Retry/RetryResiliencePipelineBuilderExtensions.cs",
+        "lines": [
+          31,
+          31
+        ],
+        "snippet": "context => new RetryResilienceStrategy<object>(options, context.TimeProvider, context.Telemetry),"
+      },
+      {
+        "file": "src/Polly.Core/ResiliencePipelineBuilder.cs",
+        "lines": [
+          20,
+          20
+        ],
+        "snippet": "public ResiliencePipeline Build() => new(BuildPipelineComponent(), DisposeBehavior.Allow, ContextPool);"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POLLY-006",
+    "repo": "App-vNext/Polly",
+    "question": "Which fields control when a Polly circuit breaker opens?",
+    "intent": "data_schema",
+    "primary_files": [
+      "src/Polly.Core/CircuitBreaker/CircuitBreakerStrategyOptions.TResult.cs"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "CircuitBreakerStrategyOptions",
+      "FailureRatio"
+    ],
+    "expected_answer": "CircuitBreakerStrategyOptions<TResult> uses FailureRatio, and its remarks also name SamplingDuration, MinimumThroughput, and BreakDuration.",
+    "rationale": "FailureRatio is the stored threshold. The class remarks state the other conditions.",
+    "evidence": [
+      {
+        "file": "src/Polly.Core/CircuitBreaker/CircuitBreakerStrategyOptions.TResult.cs",
+        "lines": [
+          40,
+          40
+        ],
+        "snippet": "public double FailureRatio { get; set; } = CircuitBreakerConstants.DefaultFailureRatio;"
+      },
+      {
+        "file": "src/Polly.Core/CircuitBreaker/CircuitBreakerStrategyOptions.TResult.cs",
+        "lines": [
+          13,
+          13
+        ],
+        "snippet": "the proportion of actions resulting in a handled exception exceeds"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "POLLY-007",
+    "repo": "App-vNext/Polly",
+    "question": "Does Polly include a built-in SMTP client?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Polly tree is a resilience library and has no SMTP client.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "POLLY-008",
+    "repo": "App-vNext/Polly",
+    "question": "Does Polly include a game-physics engine?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Polly tree does not implement a game-physics engine.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "BLOC-001",
+    "repo": "felangel/bloc",
+    "question": "Where does a Bloc receive a new event?",
+    "intent": "application_entry",
+    "primary_files": [
+      "packages/bloc/lib/src/bloc.dart"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Bloc.add"
+    ],
+    "expected_answer": "Bloc.add in packages/bloc/lib/src/bloc.dart is the method that notifies the Bloc of a new event.",
+    "rationale": "The method comment says it triggers the corresponding event handlers.",
+    "evidence": [
+      {
+        "file": "packages/bloc/lib/src/bloc.dart",
+        "lines": [
+          82,
+          82
+        ],
+        "snippet": "void add(Event event) {"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "BLOC-002",
+    "repo": "felangel/bloc",
+    "question": "What does Bloc.add do with an event after the handler check?",
+    "intent": "entry_effect",
+    "primary_files": [
+      "packages/bloc/lib/src/bloc.dart"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Bloc.add",
+      "onEvent"
+    ],
+    "expected_answer": "It calls onEvent and then adds the event to _eventController.",
+    "rationale": "Those two calls are the body of add.",
+    "evidence": [
+      {
+        "file": "packages/bloc/lib/src/bloc.dart",
+        "lines": [
+          96,
+          97
+        ],
+        "snippet": "      onEvent(event);\n      _eventController.add(event);"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "BLOC-003",
+    "repo": "felangel/bloc",
+    "question": "Where is the Bloc class defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "packages/bloc/lib/src/bloc.dart"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Bloc"
+    ],
+    "expected_answer": "Bloc<Event, State> is an abstract class in packages/bloc/lib/src/bloc.dart. It extends BlocBase and implements BlocEventSink.",
+    "rationale": "The class declaration is the core type.",
+    "evidence": [
+      {
+        "file": "packages/bloc/lib/src/bloc.dart",
+        "lines": [
+          42,
+          42
+        ],
+        "snippet": "abstract class Bloc<Event, State> extends BlocBase<State>"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "BLOC-004",
+    "repo": "felangel/bloc",
+    "question": "Where is BlocObserver defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "packages/bloc/lib/src/bloc_observer.dart"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "BlocObserver"
+    ],
+    "expected_answer": "BlocObserver is an abstract class in packages/bloc/lib/src/bloc_observer.dart for observing Bloc instances.",
+    "rationale": "The class comment describes that role.",
+    "evidence": [
+      {
+        "file": "packages/bloc/lib/src/bloc_observer.dart",
+        "lines": [
+          7,
+          7
+        ],
+        "snippet": "abstract class BlocObserver {"
+      },
+      {
+        "file": "packages/bloc/lib/src/bloc_observer.dart",
+        "lines": [
+          5,
+          5
+        ],
+        "snippet": "An interface for observing the behavior of [Bloc] instances."
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "BLOC-005",
+    "repo": "felangel/bloc",
+    "question": "How does an added event reach the BlocObserver?",
+    "intent": "execution_flow",
+    "primary_files": [
+      "packages/bloc/lib/src/bloc.dart",
+      "packages/bloc/lib/src/bloc_observer.dart"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Bloc.add",
+      "onEvent",
+      "BlocObserver"
+    ],
+    "expected_answer": "Bloc.add calls onEvent. Bloc.onEvent forwards the event to _blocObserver.onEvent. BlocObserver is the observer interface.",
+    "rationale": "The call chain crosses bloc.dart and the observer type.",
+    "evidence": [
+      {
+        "file": "packages/bloc/lib/src/bloc.dart",
+        "lines": [
+          97,
+          97
+        ],
+        "snippet": "_eventController.add(event);"
+      },
+      {
+        "file": "packages/bloc/lib/src/bloc.dart",
+        "lines": [
+          126,
+          126
+        ],
+        "snippet": "_blocObserver.onEvent(this, event);"
+      },
+      {
+        "file": "packages/bloc/lib/src/bloc_observer.dart",
+        "lines": [
+          7,
+          7
+        ],
+        "snippet": "abstract class BlocObserver {"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "BLOC-006",
+    "repo": "felangel/bloc",
+    "question": "How does a Bloc turn events into state?",
+    "intent": "architecture_overview",
+    "primary_files": [
+      "packages/bloc/lib/src/bloc.dart"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "on",
+      "add",
+      "emit"
+    ],
+    "expected_answer": "on<E> registers one handler per event type. add delivers events. emit updates state through BlocBase.",
+    "rationale": "Those three methods are the public shape of the event-to-state loop.",
+    "evidence": [
+      {
+        "file": "packages/bloc/lib/src/bloc.dart",
+        "lines": [
+          178,
+          178
+        ],
+        "snippet": "void on<E extends Event>("
+      },
+      {
+        "file": "packages/bloc/lib/src/bloc.dart",
+        "lines": [
+          82,
+          82
+        ],
+        "snippet": "void add(Event event) {"
+      },
+      {
+        "file": "packages/bloc/lib/src/bloc.dart",
+        "lines": [
+          151,
+          151
+        ],
+        "snippet": "void emit(State state) => super.emit(state);"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "BLOC-007",
+    "repo": "felangel/bloc",
+    "question": "Does bloc include a JDBC database driver?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned bloc tree is a Dart state-management library and has no JDBC driver.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "BLOC-008",
+    "repo": "felangel/bloc",
+    "question": "Does bloc include a Kubernetes controller?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned bloc tree does not implement a Kubernetes controller.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "JEKYLL-001",
+    "repo": "jekyll/jekyll",
+    "question": "Where does the jekyll executable start?",
+    "intent": "application_entry",
+    "primary_files": [
+      "exe/jekyll"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Mercenary.program"
+    ],
+    "expected_answer": "exe/jekyll loads the jekyll library and opens a Mercenary program named :jekyll. It then lets every Jekyll::Command subclass register itself.",
+    "rationale": "That file is the executable entry.",
+    "evidence": [
+      {
+        "file": "exe/jekyll",
+        "lines": [
+          8,
+          8
+        ],
+        "snippet": "require \"jekyll\""
+      },
+      {
+        "file": "exe/jekyll",
+        "lines": [
+          15,
+          15
+        ],
+        "snippet": "Mercenary.program(:jekyll) do |p|"
+      },
+      {
+        "file": "exe/jekyll",
+        "lines": [
+          41,
+          41
+        ],
+        "snippet": "Jekyll::Command.subclasses.each { |c| c.init_with_program(p) }"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "JEKYLL-002",
+    "repo": "jekyll/jekyll",
+    "question": "What does the jekyll build command do with the site?",
+    "intent": "entry_effect",
+    "primary_files": [
+      "lib/jekyll/commands/build.rb"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Jekyll::Commands::Build.process"
+    ],
+    "expected_answer": "Commands::Build.process builds a Jekyll::Site from the options and, unless skip_initial_build is set, calls build.",
+    "rationale": "process is the command body registered for the build subcommand.",
+    "evidence": [
+      {
+        "file": "lib/jekyll/commands/build.rb",
+        "lines": [
+          5,
+          5
+        ],
+        "snippet": "class Build < Command"
+      },
+      {
+        "file": "lib/jekyll/commands/build.rb",
+        "lines": [
+          30,
+          30
+        ],
+        "snippet": "site = Jekyll::Site.new(options)"
+      },
+      {
+        "file": "lib/jekyll/commands/build.rb",
+        "lines": [
+          64,
+          64
+        ],
+        "snippet": "Jekyll.logger.info \"Generating...\""
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "JEKYLL-003",
+    "repo": "jekyll/jekyll",
+    "question": "Where is Jekyll::Site defined, and what does Site#process do?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "lib/jekyll/site.rb"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Jekyll::Site",
+      "Site#process"
+    ],
+    "expected_answer": "Site is defined in lib/jekyll/site.rb. Site#process resets, reads, generates, renders, cleans up, and writes the site.",
+    "rationale": "The class and the process method are the site pipeline.",
+    "evidence": [
+      {
+        "file": "lib/jekyll/site.rb",
+        "lines": [
+          4,
+          4
+        ],
+        "snippet": "class Site"
+      },
+      {
+        "file": "lib/jekyll/site.rb",
+        "lines": [
+          74,
+          74
+        ],
+        "snippet": "def process"
+      },
+      {
+        "file": "lib/jekyll/site.rb",
+        "lines": [
+          75,
+          75
+        ],
+        "snippet": "return profiler.profile_process if config[\"profile\"]"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "JEKYLL-004",
+    "repo": "jekyll/jekyll",
+    "question": "Where is Jekyll::Converter defined?",
+    "intent": "symbol_definition",
+    "primary_files": [
+      "lib/jekyll/converter.rb"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Jekyll::Converter"
+    ],
+    "expected_answer": "Converter is a Jekyll::Plugin subclass in lib/jekyll/converter.rb.",
+    "rationale": "The class is the base for content converters.",
+    "evidence": [
+      {
+        "file": "lib/jekyll/converter.rb",
+        "lines": [
+          4,
+          4
+        ],
+        "snippet": "class Converter < Plugin"
+      }
+    ],
+    "multi_file_essential": false,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "JEKYLL-005",
+    "repo": "jekyll/jekyll",
+    "question": "How does jekyll build reach Site#process?",
+    "intent": "execution_flow",
+    "primary_files": [
+      "lib/jekyll/commands/build.rb",
+      "lib/jekyll/command.rb",
+      "lib/jekyll/site.rb"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Build.build",
+      "process_site",
+      "Site#process"
+    ],
+    "expected_answer": "Build.build calls process_site. Jekyll::Command.process_site calls site.process. Site#process runs reset, read, generate, render, cleanup, and write.",
+    "rationale": "The call crosses the build command, the command base, and Site.",
+    "evidence": [
+      {
+        "file": "lib/jekyll/commands/build.rb",
+        "lines": [
+          65,
+          65
+        ],
+        "snippet": "process_site(site)"
+      },
+      {
+        "file": "lib/jekyll/command.rb",
+        "lines": [
+          27,
+          27
+        ],
+        "snippet": "def process_site(site)"
+      },
+      {
+        "file": "lib/jekyll/command.rb",
+        "lines": [
+          28,
+          28
+        ],
+        "snippet": "site.process"
+      },
+      {
+        "file": "lib/jekyll/site.rb",
+        "lines": [
+          74,
+          74
+        ],
+        "snippet": "def process"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "JEKYLL-006",
+    "repo": "jekyll/jekyll",
+    "question": "How is a Jekyll site build organized?",
+    "intent": "architecture_overview",
+    "primary_files": [
+      "exe/jekyll",
+      "lib/jekyll/commands/build.rb",
+      "lib/jekyll/site.rb",
+      "lib/jekyll/converter.rb"
+    ],
+    "supporting_files": [],
+    "relevant_symbols": [
+      "Mercenary.program",
+      "Build",
+      "Site",
+      "Converter"
+    ],
+    "expected_answer": "The jekyll executable dispatches subcommands. Build owns the build command. Site#process is the read-generate-render-write pipeline. Converter is the plugin base for content transformation.",
+    "rationale": "Those roles live in four files.",
+    "evidence": [
+      {
+        "file": "exe/jekyll",
+        "lines": [
+          15,
+          15
+        ],
+        "snippet": "Mercenary.program(:jekyll) do |p|"
+      },
+      {
+        "file": "lib/jekyll/commands/build.rb",
+        "lines": [
+          5,
+          5
+        ],
+        "snippet": "class Build < Command"
+      },
+      {
+        "file": "lib/jekyll/site.rb",
+        "lines": [
+          74,
+          74
+        ],
+        "snippet": "def process"
+      },
+      {
+        "file": "lib/jekyll/converter.rb",
+        "lines": [
+          4,
+          4
+        ],
+        "snippet": "class Converter < Plugin"
+      }
+    ],
+    "multi_file_essential": true,
+    "expected_confidence": "high",
+    "unavailable": false
+  },
+  {
+    "id": "JEKYLL-007",
+    "repo": "jekyll/jekyll",
+    "question": "Does Jekyll include a CUDA kernel compiler?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Jekyll tree is a static-site generator and has no CUDA kernel compiler.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  },
+  {
+    "id": "JEKYLL-008",
+    "repo": "jekyll/jekyll",
+    "question": "Does Jekyll include a Kubernetes controller?",
+    "intent": "negative_or_unrecognized",
+    "primary_files": [],
+    "supporting_files": [],
+    "relevant_symbols": [],
+    "expected_answer": "No. The pinned Jekyll tree does not implement a Kubernetes controller.",
+    "rationale": "Direct inspection of the pinned tree found no implementation of this capability.",
+    "evidence": [],
+    "multi_file_essential": false,
+    "expected_confidence": "unavailable",
+    "unavailable": true
+  }
+]

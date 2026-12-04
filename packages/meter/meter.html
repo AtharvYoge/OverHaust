@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OverHaust meter</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e1116;
+      --card: #161b22;
+      --text: #f4f6f8;
+      --muted: #9aa3ad;
+      --line: #2a313a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+    .card {
+      width: min(420px, calc(100vw - 32px));
+      padding: 36px 32px 28px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+    }
+    .number {
+      margin: 0;
+      font-size: 72px;
+      font-weight: 560;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .label {
+      margin: 14px 0 0;
+      font-size: 15px;
+      color: var(--muted);
+    }
+    .secondary {
+      margin: 8px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <section class="card">
+    <p class="number" id="value">0</p>
+    <p class="label">est. tokens saved</p>
+    <p class="secondary" id="coverage"></p>
+  </section>
+  <script>
+    // Motion spring, the same model AnimateNumber uses to ease a number.
+    const SPRING = { stiffness: 170, damping: 26, mass: 1 };
+    const valueEl = document.getElementById("value");
+    const coverageEl = document.getElementById("coverage");
+    let current = 0;
+    let target = 0;
+    let velocity = 0;
+    let last = performance.now();
+
+    function frame(now) {
+      const dt = Math.min(0.032, (now - last) / 1000);
+      last = now;
+      const delta = target - current;
+      const accel = (SPRING.stiffness * delta - SPRING.damping * velocity) / SPRING.mass;
+      velocity += accel * dt;
+      current += velocity * dt;
+      if (Math.abs(delta) < 0.4 && Math.abs(velocity) < 0.4) {
+        current = target;
+        velocity = 0;
+      }
+      valueEl.textContent = Math.round(current).toLocaleString("en-US");
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    function coverageLine(flag) {
+      if (flag === true) return "gold file included";
+      if (flag === false) return "gold file missing";
+      return "—";
+    }
+
+    async function poll() {
+      try {
+        const response = await fetch("/api/meter", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json();
+        const next = Number(data.tokens_saved);
+        if (Number.isFinite(next)) target = next;
+        coverageEl.textContent = coverageLine(data.gold_coverage);
+      } catch (_err) {
+        coverageEl.textContent = "waiting for overhaust meter --watch";
+      }
+    }
+    poll();
+    setInterval(poll, 1000);
+  </script>
+</body>
+</html>

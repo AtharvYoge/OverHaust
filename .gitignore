@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+*.pyo
+*.db
+.env
+.env.local
+node_modules/
+dist/
+.DS_Store
+*.log
+.pytest_cache/
+.vscode/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local evaluation output. Not part of the product.
+benchmark-runs/
+benchmarks/competitors/results/
+benchmarks/open/REMEASURE_NOTE.md
+data/

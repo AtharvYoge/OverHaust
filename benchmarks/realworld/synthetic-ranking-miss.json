@@ -1,0 +1,26 @@
+{
+  "kind": "synthetic regression metadata",
+  "phase": "R3",
+  "confidence_phase": "R4",
+  "overhaust_loaded_by_codex": {
+    "includes_r1": false
+  },
+  "gold": {
+    "primary": [
+      "app/orders.py"
+    ],
+    "supporting": [
+      "app/storage.py"
+    ]
+  },
+  "codex_observed": {
+    "files": [
+      {
+        "path": "examples/sample.py"
+      }
+    ]
+  },
+  "isolated_reproduction": {
+    "gold_keyword_hits": 0
+  }
+}

@@ -1,0 +1,16 @@
+fastapi==0.141.1
+uvicorn==0.52.3
+pydantic==2.13.4
+tiktoken==0.13.0
+mcp==2.2.0
+requests==2.34.2
+
+httpx==0.28.1
+fastembed==0.9.1
+pillow>=13,<14
+
+# Optional: development/test tooling
+pytest==9.1.1
+
+# Python 3.10 has no tomllib. 3.11 and newer use the standard library.
+tomli==2.2.1; python_version < "3.11"
