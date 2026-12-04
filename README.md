@@ -43,54 +43,21 @@ Your first project is free. Additional projects need Pro. See [docs/licensing.md
 
 ## Getting Started
 
-### Prerequisites
+The initial RC2 evaluation surfaces are the CLI and local stdio MCP server. The loopback HTTP API is also packaged for local testing. Desktop is deferred. See the [early-access setup and troubleshooting guide](docs/EARLY_ACCESS.md).
 
-- Python 3.11+
-- Node.js 18+
-- (Optional) Docker
-
-### Backend Setup
-
-A virtualenv is optional. These commands use `python3` on your PATH.
+Build and install from a reviewed source checkout using Python 3.11:
 
 ```bash
-git clone https://github.com/AtharvYoge/OverHaust.git
-cd OverHaust
-
-python3 -m pip install -r requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip wheel --no-deps --wheel-dir dist .
+.venv/bin/python -m pip install dist/overhaust-0.1.0rc2-py3-none-any.whl
+.venv/bin/overhaust --version
+.venv/bin/overhaust-index --project-id demo --root /absolute/path/to/repo
 ```
 
-Put the `overhaust` command on your PATH:
+Point your agent at the absolute path to `.venv/bin/overhaust-mcp`. Full responses remain the default. Pass `detail: "compact"` to `get_relevant_context` to receive deduplicated line ranges. [Compact format](docs/COMPACT_CONTEXT.md)
 
-```bash
-mkdir -p "$HOME/.local/bin"
-ln -sf "$(pwd)/scripts/overhaust_cli.py" "$HOME/.local/bin/overhaust"
-chmod +x "$HOME/.local/bin/overhaust"
-```
-
-If `overhaust` is not found, add `$HOME/.local/bin` to your PATH.
-
-Cursor, Claude Code, and Codex pick up OverHaust from the installer. It writes the MCP server into the host config (for Cursor, `~/.cursor/mcp.json`) and does not ask you to edit that file by hand:
-
-```bash
-python3 scripts/install_agent_integration.py --agent cursor
-```
-
-Use `--agent claude`, `--agent codex`, or `--agent all` for the other hosts. Then start the API from the repo root if you want the HTTP service:
-
-```bash
-python3 -m services.api.main
-```
-
-The API listens only on 127.0.0.1 port 8000. The first start creates `~/.overhaust/api_token` with mode 0600 when `OVERHAUST_API_TOKEN` is unset. Send that value as `Authorization: Bearer` on every route except `/health`. In the web UI, paste the same value into the installation-token field. It stays in the browser session and is not written into the built JavaScript.
-
-Non-loopback binds are refused. A bearer token on plain HTTP is not a supported remote deployment.
-
-Override the base URL with:
-
-```bash
-export OVERHAUST_API_BASE_URL=http://localhost:8000
-```
+Start the optional local HTTP API with `.venv/bin/overhaust-api`. It binds to loopback, defaults to port 8000, and requires a bearer token on protected routes. The first start creates `~/.overhaust/api_token` with mode 0600 if no token override is configured. Keep the token out of source control and logs. [Security model](SECURITY.md)
 
 ### Frontend Setup
 
@@ -180,7 +147,7 @@ Embeddings are disabled unless `OVERHAUST_EMBEDDINGS` is set. The default retrie
 
 ## Memory
 
-The database path is `OVERHAUST_DB_PATH`. When that variable is unset, OverHaust uses `~/.overhaust/overhaust_memory.db`. Project registration, indexed symbols, and saved memories stay in that file across processes. The savings meter file is `OVERHAUST_METER_PATH`, or a file next to the database when the variable is unset.
+The database path is `OVERHAUST_DB_PATH`. An installed wheel defaults to `~/.overhaust/overhaust_memory.db`. A source checkout retains its existing `data/overhaust_memory.db` default. Project registration, indexed symbols, and saved memories stay in that file across processes. The savings meter file is `OVERHAUST_METER_PATH`, or `~/.overhaust/meter.json` when unset.
 
 ## Known limitations
 

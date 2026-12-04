@@ -6,9 +6,7 @@ Additional projects need Pro ($5/month).
 
 You will see an upgrade link inside Cursor / Claude Code / Codex.
 
-Run `overhaust activate` after payment.
-
-OverHaust keeps this decision on your machine. The entitlements file is `~/.overhaust/entitlements.json`. It stores the free project id, a Pro expiry, and the projects it has seen. It does not store a card number or a payment token. The only thing that leaves your machine is the checkout link you choose to open.
+The evaluation build stores workspace access and expiry locally in `~/.overhaust/entitlements.json`. It does not store card details. Signed payment verification and subscription activation are pending, so checkout links do not establish a paid entitlement in this build.
 
 ## What you will see
 
@@ -34,17 +32,8 @@ https://overhaust.dev/checkout?project=PROJECT_ID
 
 In Cursor that text is the `get_relevant_context` tool result. In Claude Code and Codex it is injected into the prompt. Nothing is opened for you.
 
-## After you pay
+## Development activation and expiry
 
-```bash
-overhaust activate --until 2027-01-01T00:00:00Z
-```
+`overhaust activate` writes an operator-supplied local expiry for development. The file is user-editable and unsigned. Commercial readiness requires a verified subscription activation mechanism and a defined offline verification and expiry policy. A malformed expiry is treated as inactive. Unreadable or malformed entitlement JSON falls back to empty local state, which is another limitation for commercial enforcement.
 
-You can also run `overhaust activate` in a terminal and paste the expiry. Pro then covers every project until that time.
-
-```bash
-overhaust status
-overhaust projects
-```
-
-`status` shows the free project, whether Pro is active, and whether the folder you are in is allowed. `projects` lists each known project as `free`, `pro`, `blocked`, or `expired`. The free project stays `free` while Pro is active. A project that was covered only by Pro becomes `expired` after that date. A project that was never covered is `blocked`.
+Use `overhaust status` for current workspace access and `overhaust projects` for recorded project states. The free workspace stays free regardless of Pro expiry. A workspace previously covered by Pro can be marked expired. A workspace that has never been covered is blocked.
