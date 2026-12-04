@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from packages.shared.version import distribution_version
 from packages.integrations.doctor import format_doctor_report, run_doctor  # noqa: E402
 from packages.integrations.host import IntegrationState  # noqa: E402
 from packages.integrations.manager import (  # noqa: E402
@@ -219,6 +220,7 @@ def _common(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="overhaust", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--version", action="version", version="%(prog)s " + distribution_version())
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add(name: str, help_: str, fn):
@@ -246,7 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_con = add("connect", "connect detected hosts", cmd_connect)
     p_con.add_argument("-y", "--yes", action="store_true", help="do not prompt")
     p_con.add_argument("--dry-run", action="store_true")
-    p_con.add_argument("--python", default="python3")
+    p_con.add_argument("--python", default=sys.executable, help="Python interpreter used by the host integration")
 
     p_dis = add("disconnect", "remove OverHaust-owned host config", cmd_disconnect)
     p_dis.add_argument("-y", "--yes", action="store_true", help="do not prompt")

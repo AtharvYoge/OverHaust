@@ -224,7 +224,9 @@ class OverhaustMCPServer:
         self.agent = OverhaustAgent("mcp-agent", memory_store=self.store)
         self.relevance = get_relevance_engine(self.store)
         self.estimator = TokenEstimator()
-        self.server = Server("overhaust", on_list_tools=self._list_tools,
+        from packages.shared.version import distribution_version
+
+        self.server = Server("overhaust", version=distribution_version(), on_list_tools=self._list_tools,
                              on_call_tool=self._call_tool)
 
     async def _list_tools(self, ctx, params) -> types.ListToolsResult:

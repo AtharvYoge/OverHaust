@@ -19,7 +19,10 @@ def get_db_path() -> str:
     env_path = os.getenv("OVERHAUST_DB_PATH")
     if env_path:
         return env_path
-    return str(project_root() / "data" / "overhaust_memory.db")
+    root = project_root()
+    # Preserve checkout storage and keep installed wheels independent of the venv.
+    directory = root / "data" if (root / "pyproject.toml").is_file() or (root / ".git").exists() else Path.home() / ".overhaust"
+    return str(directory / "overhaust_memory.db")
 
 
 def get_api_host() -> str:
